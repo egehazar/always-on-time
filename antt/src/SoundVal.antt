@@ -1,0 +1,289 @@
+-- The path follower is right, first part: what it does with values, facts and claims.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from ontime.Meaning use Fun, Test, apply, passes
+from ontime.Symbolic use
+    AllHold, AllMet, Duty, Fact, Holds, Met, Name, Val, agree, choose, clear, combine, decided, distinct,
+    duties, eval, fold, is_eq_test, is_same, known_fact, listed, place_of, relevant, same_fact,
+    same_facts, same_name, same_test, same_val, settle, settled, shares, subst
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- What is written the same way is the same.
+unfoldable fun_at : ℕ → Fun
+fun_at n =
+    cond (eqb n 0) Fun.add (cond (eqb n 1) Fun.sub (cond (eqb n 2) Fun.and_ (cond (eqb n 3) Fun.or_
+    (cond (eqb n 4) Fun.xor_ (cond (eqb n 5) Fun.andn (cond (eqb n 6) Fun.orn (cond (eqb n 7) Fun.xnor
+    (cond (eqb n 8) Fun.sll (cond (eqb n 9) Fun.srl (cond (eqb n 10) Fun.sra (cond (eqb n 11) Fun.slt
+    (cond (eqb n 12) Fun.sltu (cond (eqb n 13) Fun.mul (cond (eqb n 14) Fun.mulhu (cond (eqb n 15) Fun.divu
+    (cond (eqb n 16) Fun.remu (cond (eqb n 17) Fun.minu (cond (eqb n 18) Fun.maxu (cond (eqb n 19) Fun.min_
+    (cond (eqb n 20) Fun.max_ (cond (eqb n 21) Fun.sh1add (cond (eqb n 22) Fun.sh2add
+    (cond (eqb n 23) Fun.sh3add (cond (eqb n 24) Fun.bset (cond (eqb n 25) Fun.bclr
+    (cond (eqb n 26) Fun.binv (cond (eqb n 27) Fun.bext (cond (eqb n 28) Fun.rol (cond (eqb n 29) Fun.ror
+    (cond (eqb n 30) Fun.sext_b (cond (eqb n 31) Fun.sext_h (cond (eqb n 32) Fun.zext_b
+    (cond (eqb n 33) Fun.zext_h (cond (eqb n 35) Fun.mulh (cond (eqb n 36) Fun.mulhsu
+    (cond (eqb n 37) Fun.div_ (cond (eqb n 38) Fun.rem_ (cond (eqb n 39) Fun.clz (cond (eqb n 40) Fun.ctz
+    (cond (eqb n 41) Fun.cpop (cond (eqb n 42) Fun.rev8 (cond (eqb n 43) Fun.orc_b
+    (cond (eqb n 44) Fun.some_bits (cond (eqb n 45) Fun.pack (cond (eqb n 46) Fun.packh
+    Fun.same)))))))))))))))))))))))))))))))))))))))))))))
+
+fun_back : (f : Fun) → fun_at (place_of f) ≡ f
+unfolding fun_at place_of
+fun_back Fun.add = refl
+fun_back _ = refl
+
+same_fun_ok : (f g : Fun) → eqb (place_of f) (place_of g) ≡ true → f ≡ g
+same_fun_ok f g h = sym (fun_back f) ∙ ap fun_at (grind_qf) ∙ fun_back g
+
+same_test_ok : (s t : Test) → same_test s t ≡ true → s ≡ t
+unfolding same_test
+same_test_ok s t h = grind_qf
+
+same_name_ok : (x y : Name) → same_name x y ≡ true → x ≡ y
+unfolding same_name
+same_name_ok x y h = grind_qf
+
+pub same_val_ok : (u v : Val) → same_val u v ≡ true → u ≡ v
+unfolding same_val
+same_val_ok (Val.num a) (Val.num b) h = grind_qf
+same_val_ok (Val.the x) (Val.the y) h = ap Val.the (same_name_ok x y h)
+same_val_ok (Val.app f a b) (Val.app g c d) h =
+    let (e, l, r) = parts in
+    cc (same_fun_ok f g e, same_val_ok a c l, same_val_ok b d r)
+  where
+    parts : (eqb (place_of f) (place_of g) ≡ true) × (same_val a c ≡ true) × (same_val b d ≡ true)
+    parts = grind_qf
+same_val_ok (Val.pick s a b u v) (Val.pick t c d w z) h =
+    let (e, l, r, x, y) = parts in
+    cc (same_test_ok s t e, same_val_ok a c l, same_val_ok b d r, same_val_ok u w x, same_val_ok v z y)
+  where
+    parts :
+        (same_test s t ≡ true) × (same_val a c ≡ true) × (same_val b d ≡ true) × (same_val u w ≡ true)
+        × (same_val v z ≡ true)
+    parts = grind_qf
+same_val_ok _ _ h = grind_qf
+
+-- Working out numbers that are known changes nothing.
+fold_ok : (ρ : Name → ℕ) (f : Fun) (u v : Val) → eval ρ (fold f u v) ≡ apply f (eval ρ u) (eval ρ v)
+unfolding fold eval
+fold_ok ρ f (Val.num a) (Val.num b) = refl
+fold_ok ρ f _ _ = refl
+
+pub combine_ok :
+    (ρ : Name → ℕ) (f : Fun) (u v : Val) → eval ρ (combine f u v) ≡ apply f (eval ρ u) (eval ρ v)
+unfolding combine is_same apply
+combine_ok ρ Fun.same u v = refl
+combine_ok ρ f u v = fold_ok ρ f u v
+
+-- A value with other values in place of its names.
+pub subst_ok :
+    (ρ ρ' : Name → ℕ) (σ : Name → Val) → ((x : Name) → ρ' x ≡ eval ρ (σ x)) → (v : Val)
+    → eval ρ' v ≡ eval ρ (subst σ v)
+unfolding eval subst
+subst_ok ρ ρ' σ h (Val.num n) = refl
+subst_ok ρ ρ' σ h (Val.the x) = h x
+subst_ok ρ ρ' σ h (Val.app f a b) = rw (subst_ok ρ ρ' σ h a, subst_ok ρ ρ' σ h b)
+subst_ok ρ ρ' σ h (Val.pick t a b u v) =
+    rw (subst_ok ρ ρ' σ h a, subst_ok ρ ρ' σ h b, subst_ok ρ ρ' σ h u, subst_ok ρ ρ' σ h v)
+
+-- What the facts say about a test is so.
+known_fact_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (t : Test) (u v : Val) (b : Bool)
+    → known_fact facts t u v ≡ some b → passes t (eval ρ u) (eval ρ v) ≡ b
+unfolding known_fact AllHold Holds
+known_fact_ok ρ [] h t u v b e = grind_qf
+known_fact_ok ρ (f ∷ rest) h t u v b e =
+    go (same_test f.test t && same_val f.left u && same_val f.right v) refl e
+      (known_fact_ok ρ rest h.1 t u v b)
+  where
+    go :
+        (c : Bool) → (same_test f.test t && same_val f.left u && same_val f.right v) ≡ c
+        → cond c (some f.is) (known_fact rest t u v) ≡ some b
+        → (known_fact rest t u v ≡ some b → passes t (eval ρ u) (eval ρ v) ≡ b)
+        → passes t (eval ρ u) (eval ρ v) ≡ b
+    go false same e later = later e
+    go true same e later =
+        let (st, sl, sr) = parts same in
+        rw (← same_test_ok f.test t st, ← same_val_ok f.left u sl, ← same_val_ok f.right v sr)
+          (h.0 ∙ grind_qf)
+      where
+        parts :
+            (same_test f.test t && same_val f.left u && same_val f.right v) ≡ true
+            → (same_test f.test t ≡ true) × (same_val f.left u ≡ true) × (same_val f.right v ≡ true)
+        parts same = grind_qf
+
+some_is : {A : Type 0} (a b : A) → some a ≡ some b → a ≡ b
+some_is a b e = cc
+
+pub decided_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (t : Test) (u v : Val) (b : Bool)
+    → decided facts t u v ≡ some b → passes t (eval ρ u) (eval ρ v) ≡ b
+unfolding decided eval
+decided_ok ρ facts h t (Val.num x) (Val.num y) b e = some_is (passes t x y) b e
+decided_ok ρ facts h t u v b e = known_fact_ok ρ facts h t u v b e
+
+-- Making the choices that the facts decide changes nothing.
+choose_ok :
+    (ρ : Name → ℕ) (t : Test) (a b u v : Val) (d : Option Bool)
+    → ((c : Bool) → d ≡ some c → passes t (eval ρ a) (eval ρ b) ≡ c)
+    → eval ρ (choose d u v (Val.pick t a b u v)) ≡ eval ρ (Val.pick t a b u v)
+unfolding choose eval
+choose_ok ρ t a b u v none h = refl
+choose_ok ρ t a b u v (some true) h = rw (h true refl)
+choose_ok ρ t a b u v (some false) h = rw (h false refl)
+
+pub settle_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (v : Val)
+    → eval ρ (settle facts v) ≡ eval ρ v
+unfolding settle eval
+settle_ok ρ facts h (Val.num n) = refl
+settle_ok ρ facts h (Val.the x) = refl
+settle_ok ρ facts h (Val.app f u v) =
+    rw (combine_ok ρ f (settle facts u) (settle facts v), settle_ok ρ facts h u, settle_ok ρ facts h v)
+settle_ok ρ facts h (Val.pick t a b u v) =
+    choose_ok ρ t (settle facts a) (settle facts b) (settle facts u) (settle facts v)
+        (decided facts t (settle facts a) (settle facts b))
+        (decided_ok ρ facts h t (settle facts a) (settle facts b))
+      ∙ rw (settle_ok ρ facts h a, settle_ok ρ facts h b, settle_ok ρ facts h u, settle_ok ρ facts h v)
+
+pub settled_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (f : Fact) → Holds ρ (settled facts f)
+    → Holds ρ f
+unfolding settled Holds
+settled_ok ρ facts h f k = rw (← settle_ok ρ facts h f.left, ← settle_ok ρ facts h f.right) k
+
+-- A claim that is clear holds,
+agree_ok : (a b : Bool) → agree a b ≡ true → b ≡ a
+unfolding agree
+agree_ok a b h = grind_qf
+
+refl_passes : (t : Test) (n : ℕ) → is_eq_test t ≡ true → passes t n n ≡ true
+unfolding is_eq_test passes
+refl_passes t n h = grind_qf
+
+pub clear_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (f : Fact) → clear facts f ≡ true
+    → Holds ρ f
+unfolding clear Holds
+clear_ok ρ facts h f e =
+    go (is_eq_test f.test && f.is && same_val f.left f.right) refl
+      (decided facts f.test f.left f.right) refl e
+  where
+    go :
+        (c : Bool) → (is_eq_test f.test && f.is && same_val f.left f.right) ≡ c
+        → (d : Option Bool) → decided facts f.test f.left f.right ≡ d
+        → (c || elim d [ none ↦ false | some b ↦ agree f.is b ]) ≡ true
+        → passes f.test (eval ρ f.left) (eval ρ f.right) ≡ f.is
+    go true same d e k =
+        let (test, is, val) = parts same in
+        rw (← same_val_ok f.left f.right val, is) (refl_passes f.test (eval ρ f.left) test)
+      where
+        parts :
+            (is_eq_test f.test && f.is && same_val f.left f.right) ≡ true
+            → (is_eq_test f.test ≡ true) × (f.is ≡ true) × (same_val f.left f.right ≡ true)
+        parts same = grind_qf
+    go false same none e k = grind_qf
+    go false same (some b) e k =
+        decided_ok ρ facts h f.test f.left f.right b e ∙ agree_ok f.is b k
+
+-- and if the duties are met, then so do all the others.
+relevant_ok :
+    (ρ : Name → ℕ) (facts : List Fact) (claim : Fact) → AllHold ρ facts
+    → AllHold ρ (relevant facts claim)
+unfolding relevant AllHold
+relevant_ok ρ [] claim h = h
+relevant_ok ρ (f ∷ rest) claim h =
+    go (shares f.left claim.left || shares f.left claim.right || shares f.right claim.left
+        || shares f.right claim.right)
+      (relevant_ok ρ rest claim h.1)
+  where
+    go :
+        (c : Bool) → AllHold ρ (relevant rest claim)
+        → AllHold ρ (cond c (f ∷ relevant rest claim) (relevant rest claim))
+    go true later = (h.0, later)
+    go false later = later
+
+pub duties_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (claims : List Fact) (rest : List Duty)
+    → AllMet (duties facts claims rest) → AllHold ρ claims × AllMet rest
+unfolding duties AllHold AllMet Met
+duties_ok ρ facts h [] rest met = (tt, met)
+duties_ok ρ facts h (f ∷ l) rest met =
+    go (clear facts (settled facts f)) refl met (duties_ok ρ facts h l rest)
+  where
+    go :
+        (c : Bool) → clear facts (settled facts f) ≡ c
+        → AllMet
+            (cond c (duties facts l rest)
+              (record { facts = relevant facts (settled facts f); claim = settled facts f }
+                ∷ duties facts l rest))
+        → (AllMet (duties facts l rest) → AllHold ρ l × AllMet rest)
+        → (Holds ρ f × AllHold ρ l) × AllMet rest
+    go true e met later =
+        let (hold, others) = later met in
+        ((settled_ok ρ facts h f (clear_ok ρ facts h (settled facts f) e), hold), others)
+    go false e met later =
+        let (hold, others) = later met.1 in
+        ((settled_ok ρ facts h f (met.0 ρ (relevant_ok ρ facts (settled facts f) h)), hold), others)
+
+-- Two lists of duties, one after the other.
+pub both_ok : (l l' : List Duty) → AllMet (l ++ l') → AllMet l × AllMet l'
+unfolding AllMet
+both_ok [] l' met = (tt, met)
+both_ok (d ∷ l) l' met = let (a, b) = both_ok l l' met.1 in ((met.0, a), b)
+
+-- Writing each duty only once.
+pub same_fact_ok : (f g : Fact) → same_fact f g ≡ true → f ≡ g
+unfolding same_fact
+same_fact_ok f g h =
+    let (t, l, r, i) = parts in
+    cc (same_test_ok f.test g.test t, same_val_ok f.left g.left l, same_val_ok f.right g.right r,
+      agree_ok f.is g.is i)
+  where
+    parts :
+        (same_test f.test g.test ≡ true) × (same_val f.left g.left ≡ true)
+        × (same_val f.right g.right ≡ true) × (agree f.is g.is ≡ true)
+    parts = grind_qf
+
+pub same_facts_ok : (l l' : List Fact) → same_facts l l' ≡ true → l ≡ l'
+unfolding same_facts
+same_facts_ok [] [] h = refl
+same_facts_ok (f ∷ l) (g ∷ l') h =
+    let (a, b) = parts in cc (same_fact_ok f g a, same_facts_ok l l' b)
+  where
+    parts : (same_fact f g ≡ true) × (same_facts l l' ≡ true)
+    parts = grind_qf
+same_facts_ok _ _ h = grind_qf
+
+listed_ok : (d : Duty) (l : List Duty) → listed d l ≡ true → AllMet l → Met d
+unfolding listed AllMet Met
+listed_ok d [] h met = grind_qf
+listed_ok d (e ∷ l) h met =
+    go (same_fact d.claim e.claim && same_facts d.facts e.facts) refl h (λ h. listed_ok d l h met.1)
+  where
+    go :
+        (c : Bool) → (same_fact d.claim e.claim && same_facts d.facts e.facts) ≡ c
+        → (c || listed d l) ≡ true → (listed d l ≡ true → Met d) → Met d
+    go false same h later = later h
+    go true same h later =
+        let (a, b) = parts same in
+        λ ρ all. rw (same_fact_ok d.claim e.claim a)
+          (met.0 ρ (rw (same_facts_ok d.facts e.facts b) at all))
+      where
+        parts :
+            (same_fact d.claim e.claim && same_facts d.facts e.facts) ≡ true
+            → (same_fact d.claim e.claim ≡ true) × (same_facts d.facts e.facts ≡ true)
+        parts same = grind_qf
+
+pub distinct_ok : (l : List Duty) → AllMet (distinct l) → AllMet l
+unfolding distinct AllMet
+distinct_ok [] met = tt
+distinct_ok (d ∷ l) met = go (listed d (distinct l)) refl met (distinct_ok l)
+  where
+    go :
+        (c : Bool) → listed d (distinct l) ≡ c → AllMet (cond c (distinct l) (d ∷ distinct l))
+        → (AllMet (distinct l) → AllMet l) → Met d × AllMet l
+    go true e met later = (listed_ok d (distinct l) e met, later met)
+    go false e met later = (met.0, later met.1)

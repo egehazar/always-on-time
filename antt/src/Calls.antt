@@ -1,0 +1,305 @@
+-- A FUNCTION WITH A PROOF OF ITS OWN: what that proof says, and that it says the same of a call in the middle of
+-- a longer run.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
+from ontime.Instr use always_jumps, is_return, supported
+from ontime.Rule use Covered, Done, Follows, Memory
+from ontime.Runs use Computes, Prompt, State, bytes, inside
+from ontime.SoundRun use names_at
+from ontime.SoundStep use AllThere
+from ontime.SoundVal use subst_ok
+from ontime.Symbolic use AllHold, Fact, Holds, Name, Rules, Val, away, eval, in_one, look, spared
+from ontime.Timed use
+    Callee, all_in, as_registers, lasts, moved, one_of_these, only, only_facts, only_mem, only_regs, only_times, renamed,
+    renamed_mem, total, worth
+from ontime.Watch use names_now, now, watch
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- For time alone, the program may read every device and write to it, and nobody notes anything.
+unfoldable pub anything : Rules
+anything = record { reads = λ a. some []; writes = λ a. some ([], []) }
+
+unfoldable pub Same : List ℕ → State → State → Type 0
+Same [] s s' = Unit
+Same (a ∷ l) s s' = (s'.reg a ≡ s.reg a) × Same l s s'
+
+-- Every byte of the chip's memory for data is as it was, except in these parts.
+unfoldable pub Spares : List (ℕ × ℕ) → State → State → Type 0
+Spares parts s s' = (b : ℕ) → spared parts 1 b ≡ true → s'.ram b ≡ s.ram b
+
+-- These numbers are in these registers.
+unfoldable pub Regs_at : List (ℕ × ℕ) → State → Type 0
+Regs_at [] s = Unit
+Regs_at (p ∷ l) s = (s.reg p.0 ≡ p.1) × Regs_at l s
+
+-- What the names stand for at the beginning of a run, if the registers are noted there.
+unfoldable pub first_names : (ℕ → Done) → (ℕ → State) → (ℕ → ℕ) → (ℕ → ℕ) → Name → ℕ
+first_names r x got given = names_at anything r x got given (x 1).reg 0
+
+-- WHAT ITS PROOF SAYS. Whenever a jump leads to it, and what it needs is true then, it carries out its return in
+-- time, gives the registers back, and has changed nothing else in memory than it may.
+unfoldable pub Returns : Memory → (ℕ → ℕ) → Callee → Type 0
+Returns m patience f =
+    (r : ℕ → Done) (x : ℕ → State) (got given : ℕ → ℕ) (n : ℕ)
+    → Follows m r n
+    → Computes r x got n
+    → Prompt patience r x n
+    → (r 1).pc ≡ f.at
+    → Regs_at f.regs (x 1)
+    → AllThere (first_names r x got given) (x 1).ram f.mem
+    → AllHold (first_names r x got given) f.facts
+    → worth (first_names r x got given) f.most ≤ n
+    → (k : ℕ)
+      × (0 < k)
+      × (k ≤ worth (first_names r x got given) f.most)
+      × (is_return (r k).code ≡ true)
+      × Covered r k
+      × Same f.keeps (x 1) (x k)
+      × Spares f.parts (x 1) (x k)
+      × ((r k).finish ≤ (r 0).finish + worth (first_names r x got given) f.most)
+
+unfoldable pub AllReturn : Memory → (ℕ → ℕ) → List Callee → Type 0
+AllReturn m patience [] = Unit
+AllReturn m patience (f ∷ l) = Returns m patience f × AllReturn m patience l
+
+-- The renamed facts say the same.
+mod _ (ρ ρ' : Name → ℕ) (h : (y : Name) → ρ' y ≡ eval ρ (as_registers y)) where
+  facts_too : (l : List Fact) → AllHold ρ (renamed l) → AllHold ρ' l
+  unfolding AllHold renamed Holds
+  facts_too [] all = tt
+  facts_too (f ∷ l) all =
+      (rw (subst_ok ρ ρ' as_registers h f.left, subst_ok ρ ρ' as_registers h f.right) all.0,
+        facts_too l all.1)
+
+  mem_too : (ram : ℕ → ℕ) (l : List (ℕ × ℕ × Val)) → AllThere ρ ram (renamed_mem l) → AllThere ρ' ram l
+  unfolding AllThere renamed_mem
+  mem_too ram [] all = tt
+  mem_too ram (e ∷ l) all = (all.0 ∙ sym (subst_ok ρ ρ' as_registers h e.2), mem_too ram l all.1)
+
+  times_too : (l : List (ℕ × Val)) → total ρ' l ≡ total ρ (moved as_registers l)
+  unfolding total moved
+  times_too [] = refl
+  times_too (p ∷ l) = rw (subst_ok ρ ρ' as_registers h p.1, times_too l) refl
+
+-- THE SAME IN THE MIDDLE OF A RUN: the call is the instruction number `c`.
+mod _ (m : Memory) (patience : ℕ → ℕ) (rules : Rules) (r : ℕ → Done) (x : ℕ → State) (got given start : ℕ → ℕ)
+    (n : ℕ) (follows : Follows m r n) (computes : Computes r x got n) (prompt : Prompt patience r x n) (c : ℕ)
+    (l : c ≤ n) (before : Covered r c) (sup : supported (r c).code ≡ true)
+    (jump : always_jumps (r c).code ≡ true) where
+  r' : ℕ → Done
+  r' i = r (c + i)
+
+  x' : ℕ → State
+  x' i = x (c + i)
+
+  got' : ℕ → ℕ
+  got' i = got (c + i)
+
+  next : (i : ℕ) → c + suc i ≡ suc (c + i)
+  next i = omega
+
+  all_covered : (i : ℕ) → Covered r' i → Covered r (c + i)
+  unfolding Covered r'
+  all_covered i cov j less = go omega
+    where
+      go : (j < c) ⊎ (c ≤ j) → supported (r (suc j)).code ≡ true
+      go (inl k) = before j k
+      go (inr k) = let e : suc j ≡ c + suc (j - c) = omega in rw e (cov (j - c) omega)
+
+  follows' : Follows m r' (n - c)
+  unfolding r'
+  follows' = record {
+    begins = let e : c + 0 ≡ c = omega in (rw e sup, rw e jump);
+    code = λ i k cov d. rw (next i) (follows.code (c + i) omega (all_covered i cov) d);
+    way = λ i k cov. rw (next i) (follows.way (c + i) omega (all_covered i cov));
+    waits = λ i k cov. follows.waits (c + i) omega (all_covered i cov);
+    rule = λ i k cov. rw (next i) (follows.rule (c + i) omega (rw (next i) at (all_covered (suc i) cov)));
+    later = λ i k. rw (next i) (follows.later (c + i) omega);
+  }
+
+  computes' : Computes r' x' got' (n - c)
+  unfolding r' x' got'
+  computes' = record {
+    regs = λ i k s a. rw (next i) (computes.regs (c + i) omega s a);
+    ram = λ i k s a. rw (next i) (computes.ram (c + i) omega s a);
+    does = λ i k s. rw (next i) (computes.does (c + i) omega s);
+    small = λ i k a. computes.small (c + i) omega a;
+  }
+
+  prompt' : Prompt patience r' x' (n - c)
+  unfolding Prompt r' x'
+  prompt' i k = prompt (c + i) omega
+
+  names_too :
+      (y : Name)
+      → first_names r' x' got' given y ≡ eval (names_at rules r x got given start c) (as_registers y)
+  unfolding first_names now names_now watch as_registers eval r' x' got'
+  names_too (Name.register a) = ap (λ z. (x z).reg a) omega
+  names_too (Name.loaded k) = ap got omega
+  names_too (Name.given k) = refl
+  names_too (Name.noted a) = ap (λ z. (x z).reg a) omega
+  names_too (Name.held k i a) = ap (λ z. bytes (x z).ram k a) omega
+
+  pub comes_back :
+      (f : Callee) → Returns m patience f → (r (suc c)).pc ≡ f.at → Regs_at f.regs (x (suc c))
+      → AllThere (names_at rules r x got given start c) (x (suc c)).ram (renamed_mem f.mem)
+      → AllHold (names_at rules r x got given start c) (renamed f.facts) → (most : ℕ)
+      → most ≡ f.most.base + total (names_at rules r x got given start c) (moved as_registers f.most.times)
+      → c + most ≤ n
+      → (k : ℕ)
+        × (c < k)
+        × (k ≤ c + most)
+        × (is_return (r k).code ≡ true)
+        × Covered r k
+        × Same f.keeps (x (suc c)) (x k)
+        × Spares f.parts (x (suc c)) (x k)
+        × ((r k).finish ≤ (r c).finish + most)
+  unfolding Returns worth r' x'
+  comes_back f returns there sp mem facts most is long =
+      let ρ = names_at rules r x got given start c in
+      let one : c + 1 ≡ suc c = omega in
+      let none_ : c + 0 ≡ c = omega in
+      let same : worth (first_names r' x' got' given) f.most ≡ most =
+            ap (λ z. f.most.base + z) (times_too ρ (first_names r' x' got' given) names_too f.most.times)
+              ∙ sym is in
+      let (k, after, before_, back, cov, regs, spares, soon) =
+            returns r' x' got' given (n - c) follows' computes' prompt' (rw one there) (rw one sp)
+              (rw one (mem_too ρ (first_names r' x' got' given) names_too (x (suc c)).ram f.mem mem))
+              (facts_too ρ (first_names r' x' got' given) names_too f.facts facts)
+              (omega (same, long, l)) in
+      (
+        c + k, omega after, omega (before_, same), back, all_covered k cov, rw one at regs, rw one at spares,
+        omega (rw none_ at soon, same),
+      )
+
+-- WHAT IS STILL TRUE AFTERWARDS. If some bytes touch none of the parts, then fewer of them don't, either.
+away_less :
+    (parts : List (ℕ × ℕ)) (n a k b : ℕ) → a ≤ b → b + k ≤ a + n → away parts n a ≡ true
+    → away parts k b ≡ true
+unfolding away
+away_less [] n a k b low high h = refl
+away_less (p ∷ l) n a k b low high h = go (away_less l n a k b low high)
+  where
+    go : (away l n a ≡ true → away l k b ≡ true) → ((leb (p.0 + p.1) b || leb (b + k) p.0) && away l k b) ≡ true
+    go later = grind_qf
+
+spared_less :
+    (parts : List (ℕ × ℕ)) (n a k b : ℕ) → a ≤ b → b + k ≤ a + n → spared parts n a ≡ true
+    → spared parts k b ≡ true
+unfolding spared inside
+spared_less parts n a k b low high h = go (away_less parts n a k b low high)
+  where
+    go : (away parts n a ≡ true → away parts k b ≡ true) → spared parts k b ≡ true
+    go later = grind_qf
+
+-- Bytes that are left alone are as before.
+pub bytes_left :
+    (parts : List (ℕ × ℕ)) (s s' : State) → Spares parts s s' → (n a : ℕ) → spared parts n a ≡ true
+    → bytes s'.ram n a ≡ bytes s.ram n a
+unfolding Spares bytes
+bytes_left parts s s' spares zero a free = refl
+bytes_left parts s s' spares (suc n) a free =
+    rw (spares a (spared_less parts (suc n) a 1 a omega omega free),
+        bytes_left parts s s' spares n (suc a) (spared_less parts (suc n) a n (suc a) omega omega free))
+      refl
+
+pub in_the_list :
+    (a : ℕ) (l : List ℕ) (s s' : State) → Same l s s' → one_of_these a l ≡ true → s'.reg a ≡ s.reg a
+unfolding Same one_of_these
+in_the_list a [] s s' same h = absurd grind_qf
+in_the_list a (b ∷ l) s s' same h = go (eqb a b) refl h (in_the_list a l s s' same.1)
+  where
+    go :
+        (c : Bool) → eqb a b ≡ c → (c || one_of_these a l) ≡ true
+        → (one_of_these a l ≡ true → s'.reg a ≡ s.reg a) → s'.reg a ≡ s.reg a
+    go true e h later = let is : a ≡ b = grind_qf in rw is same.0
+    go false e h later = later h
+
+two : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+two h = grind_qf
+
+-- If one may change only parts of what the other may, then it leaves alone what the other does.
+clear_of :
+    (parts : List (ℕ × ℕ)) (n a b : ℕ) → in_one parts n a ≡ true → away parts 1 b ≡ true
+    → (leb (a + n) b || leb (b + 1) a) ≡ true
+unfolding in_one away
+clear_of [] n a b h free = absurd grind_qf
+clear_of (p ∷ l) n a b h free = go (clear_of l n a b)
+  where
+    go :
+        (in_one l n a ≡ true → away l 1 b ≡ true → (leb (a + n) b || leb (b + 1) a) ≡ true)
+        → (leb (a + n) b || leb (b + 1) a) ≡ true
+    go later = grind_qf
+
+each_apart :
+    (parts : List (ℕ × ℕ)) (b : ℕ) → away parts 1 b ≡ true → (l : List (ℕ × ℕ)) → all_in parts l ≡ true
+    → away l 1 b ≡ true
+unfolding all_in away
+each_apart parts b free [] h = refl
+each_apart parts b free (p ∷ l) h =
+    let (i, h1) = two {a = in_one parts p.1 p.0} h in
+    rw (clear_of parts p.1 p.0 b i free) (each_apart parts b free l h1)
+
+pub apart_too :
+    (parts l : List (ℕ × ℕ)) → all_in parts l ≡ true → (b : ℕ) → spared parts 1 b ≡ true
+    → spared l 1 b ≡ true
+unfolding spared
+apart_too parts l h b free =
+    let (i, a) = two {a = inside 1 b} free in rw i (each_apart parts b a l h)
+
+mod _ (g : Callee) (ρ ρ' : Name → ℕ) (same : (y : Name) → lasts g y ≡ true → ρ' y ≡ ρ y) where
+  only_ok : (v : Val) → only (lasts g) v ≡ true → eval ρ' v ≡ eval ρ v
+  unfolding only eval
+  only_ok (Val.num n) h = refl
+  only_ok (Val.the y) h = same y h
+  only_ok (Val.app f a b) h = let (i, j) = two h in rw (only_ok a i, only_ok b j) refl
+  only_ok (Val.pick t a b u v) h =
+      let (i, h1) = two h in
+      let (j, h2) = two h1 in
+      let (k, l) = two h2 in
+      rw (only_ok a i, only_ok b j, only_ok u k, only_ok v l) refl
+
+  pub facts_last : (l : List Fact) → only_facts g l ≡ true → AllHold ρ l → AllHold ρ' l
+  unfolding only_facts AllHold Holds
+  facts_last [] h all = tt
+  facts_last (f ∷ l) h all =
+      let (i, h1) = two h in
+      let (j, h2) = two h1 in
+      (rw (only_ok f.left i, only_ok f.right j) all.0, facts_last l h2 all.1)
+
+  pub times_last : (l : List (ℕ × Val)) → only_times g l ≡ true → total ρ' l ≡ total ρ l
+  unfolding only_times total
+  times_last [] h = refl
+  times_last (p ∷ l) h = let (i, h1) = two h in rw (only_ok p.1 i, times_last l h1) refl
+
+  mod _ (s s' : State) (regs : Same g.keeps s s') (spares : Spares g.parts s s') where
+    pub mem_last :
+        (l : List (ℕ × ℕ × Val)) → only_mem g l ≡ true → AllThere ρ s.ram l → AllThere ρ' s'.ram l
+    unfolding only_mem AllThere
+    mem_last [] h all = tt
+    mem_last (e ∷ l) h all =
+        let (i, h1) = two h in
+        let (j, h2) = two h1 in
+        (bytes_left g.parts s s' spares e.1 e.0 i ∙ all.0 ∙ sym (only_ok e.2 j), mem_last l h2 all.1)
+
+    pub regs_last :
+        ((a : ℕ) → ρ' (Name.register a) ≡ s'.reg a) → (a : ℕ) (l : List (ℕ × Val))
+        → only_regs g l ≡ true → s.reg a ≡ eval ρ (look Name.register l a)
+        → s'.reg a ≡ eval ρ' (look Name.register l a)
+    unfolding only_regs look eval
+    regs_last is a [] h all = sym (is a)
+    regs_last is a (p ∷ l) h all = go (eqb p.0 a) refl all (regs_last is a l (two (two h).1).1)
+      where
+        first : s.reg p.0 ≡ eval ρ p.1 → s'.reg p.0 ≡ eval ρ' p.1
+        first all =
+            in_the_list p.0 g.keeps s s' regs (two h).0 ∙ all ∙ sym (only_ok p.1 (two (two h).1).0)
+        go :
+            (c : Bool) → eqb p.0 a ≡ c → s.reg a ≡ eval ρ (cond c p.1 (look Name.register l a))
+            → (s.reg a ≡ eval ρ (look Name.register l a) → s'.reg a ≡ eval ρ' (look Name.register l a))
+            → s'.reg a ≡ eval ρ' (cond c p.1 (look Name.register l a))
+        go true e all later = let is_a : p.0 ≡ a = grind_qf in rw (← is_a) (first (rw (← is_a) at all))
+        go false e all later = later all

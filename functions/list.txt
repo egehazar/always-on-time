@@ -1,0 +1,51 @@
+# The functions whose longest time is proved here. For each: the file with its proof, in src/; the compiled program; how
+# many calls on the simulated chip to compare with (0: one call takes minutes there); the function, and what is given
+# when it is called; what it does.
+MotorControl | motor | 300 | current_step | one step of a motor's current control, made of functions from Arm's CMSIS-DSP: from two measured currents and the rotor's angle to three voltages, with floats
+Aes | aes | 60 | AES_ECB_encrypt: buffer(a0, 176); buffer(a1, 16) | AES-128: encrypts one block of 16 bytes (tiny-AES-c)
+Sha1 | tacle-sha | 60 | sha_transform: buffer(a0, 92) | SHA-1: works through one block of 64 bytes (from TACLeBench)
+Sha1 | tacle-sha | 60 | sha_byte_reverse: buffer(a0, a1); a1 <= 64 | turns round the bytes in each word, a1 bytes in all (from TACLeBench)
+Checksum | lwip | 100 | lwip_standard_chksum: buffer(a0, a1); a1 <= 1500 | the checksum of a network packet of up to 1,500 bytes (lwIP)
+Crc32 | littlefs | 100 | lfs_crc: buffer(a1, a2) | the checksum of a2 bytes, as the file system littlefs computes it
+Filters | filters | 30 | biquad_block | two filter sections (biquads) over 32 samples, with floats (CMSIS-DSP)
+Filters | filters | 15 | fir_block | a filter with 16 coefficients (FIR) over 32 samples, with floats (CMSIS-DSP)
+Floats | floats | 300 | __addsf3 | adds two floats (Raspberry Pi's kit; this processor has no instructions for floats)
+Floats | floats | 300 | __subsf3 | subtracts two floats (Raspberry Pi's kit)
+Floats | floats | 300 | __mulsf3 | multiplies two floats (Raspberry Pi's kit)
+Floats | floats | 300 | __divsf3 | divides two floats (GCC's library)
+Floats | floats | 300 | __ltsf2 | compares two floats (GCC's library)
+Floats | floats | 300 | __eqsf2 | are two floats equal? (GCC's library)
+Floats | floats | 300 | __fixsfsi | float to whole number (GCC's library)
+Floats | floats | 300 | __fixunssfsi | float to whole number without a sign (GCC's library)
+Floats | floats | 300 | __floatsisf | whole number to float (GCC's library)
+Floats | floats | 300 | __floatunsisf | whole number without a sign to float (GCC's library)
+Small | small | 150 | xor_sum: buffer(a0, a1) | the exclusive or of a1 bytes
+Small | small | 150 | sum_words: buffer(a0, a1, 4) | the sum of a1 words
+Small | small | 150 | crc16: buffer(a0, a1); a1 <= 200 | Modbus's checksum of a1 bytes, bit by bit
+Small | small | 150 | copy: buffer(a0, a2); buffer(a1, a2) | copies a2 bytes
+Small | small | 150 | largest: buffer(a0, a1, 4) | the largest of a1 words
+Small | small | 150 | sort: buffer(a0, a1, 2); a1 <= 64 | sorts a1 numbers of 16 bits, by insertion
+Small | small | 150 | find_byte: buffer(a0, a1) | looks for a byte among a1 bytes
+Small | small | 150 | pid_step: buffer(a0, 20) | one step of a controller, with whole numbers
+State | state | 150 | average: at < 16 | the average of the last 16 samples, which it keeps in a ring
+State | state | 150 | put: a0 == &port; port[0] < 64 | puts a byte into a queue
+State | state | 150 | step: state <= 3 | one step of a machine with four states
+State | state | 150 | line_check: length <= 128 | the checksum of the line that has come in, as long as it is
+State | state | 150 | insert: a0 == &history; history[0] <= 31 | a new value in front, the others one place further
+Fast | fast | 150 | weighted: next_sample < 16; sp == 0x20081fc0 | the weighted mean of the last 16 samples; a function in fast memory, in a program in flash as Raspberry Pi's kit builds it
+TacleBinarysearch | tacle-binarysearch | 60 | binarysearch_main | looks up a key among 15
+TacleBsort | tacle-bsort | 10 | bsort_main | sorts 100 numbers by swapping neighbours
+TacleComplexUpdates | tacle-complex_updates | 60 | complex_updates_main | multiplies and adds 16 pairs of complex floats
+TacleCountnegative | tacle-countnegative | 60 | countnegative_main | counts and adds up the negative numbers among 400
+TacleDeg2rad | tacle-deg2rad | 5 | deg2rad_main | 361 angles, degrees to radians
+TacleFac | tacle-fac | 60 | fac_main: fac_n == 5 | the factorials of 0 to 5, added up
+TacleFilterbank | tacle-filterbank | 0 | filterbank_main: filterbank_numiters == 2 | eight filters with 32 coefficients over 256 samples, twice
+TacleFir2dim | tacle-fir2dim | 60 | fir2dim_main | a filter of 3 by 3 over an image of 4 by 4, with floats
+TacleIir | tacle-iir | 60 | iir_main | four filter sections over one sample, with floats
+TacleIsqrt | tacle-isqrt | 1 | isqrt_main | 1,000 square roots, with whole numbers
+TacleJfdctint | tacle-jfdctint | 60 | jfdctint_main | the cosine transform of JPEG, for one block of 8 by 8
+TacleLms | tacle-lms | 1 | lms_main | a filter with 21 coefficients that adapts itself, 201 steps, with floats
+TacleLudcmp | tacle-ludcmp | 40 | ludcmp_main | solves five equations with five unknowns, with doubles
+TacleMatrix1 | tacle-matrix1 | 60 | matrix1_main | multiplies two matrices of 10 by 10
+TacleRad2deg | tacle-rad2deg | 5 | rad2deg_main | 360 angles, radians to degrees
+TacleSt | tacle-st | 1 | st_main | mean, variance and correlation of two rows of 1,000 floats

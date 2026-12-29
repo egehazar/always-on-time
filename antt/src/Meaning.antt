@@ -1,0 +1,295 @@
+-- What the instructions compute: the RISC-V manual's text, for the instructions that the timing rule
+-- covers (RV32I, M, C, Zba, Zbb, Zbs, Zcb, `pack` and `packh`, and `h3.bextmi`, this chip's own), as a
+-- function of their bits. A register holds a number below 2^32. What is not described here is `unknown`,
+-- and the checker refuses it.
+from Prim.Native.Nat use ℕ, bit_and, bit_or, bit_xor, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bits use bit_not
+from native.Bool use eqb, ltb
+from ontime.Instr use field
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- What an instruction does with its two numbers.
+pub data Fun : Type 0 where
+  add sub and_ or_ xor_ andn orn xnor sll srl sra slt sltu mul mulhu divu remu : Fun
+  minu maxu min_ max_ sh1add sh2add sh3add bset bclr binv bext rol ror : Fun
+  sext_b sext_h zext_b zext_h same : Fun
+  mulh mulhsu div_ rem_ clz ctz cpop rev8 orc_b some_bits pack packh : Fun
+
+-- A number that is meant with a sign, moved so that `<` on it is the right order.
+unfoldable pub signed : ℕ → ℕ
+signed a = (a + 2 ^ 31) % 2 ^ 32
+
+-- `n` bits with a sign, made 32 bits long.
+unfoldable pub extend : ℕ → ℕ → ℕ
+extend n a = cond (ltb (a % 2 ^ n) (2 ^ (n - 1))) (a % 2 ^ n) (a % 2 ^ n + (2 ^ 32 - 2 ^ n))
+
+-- The number without its sign; and with the other sign.
+unfoldable pub without_sign : ℕ → ℕ
+without_sign a = cond (ltb a (2 ^ 31)) a (2 ^ 32 - a)
+
+unfoldable pub negative : ℕ → ℕ
+negative a = (2 ^ 32 - a) % 2 ^ 32
+
+-- Counting bits: the zeros in front of the first one, from the left and from the right, and all ones.
+unfoldable pub every_bit : List ℕ
+every_bit = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+  30, 31 ]
+
+unfoldable pub from_left : List ℕ → ℕ → ℕ
+from_left [] a = 0
+from_left (k ∷ rest) a = cond (eqb (a / 2 ^ (31 - k) % 2) 0) (1 + from_left rest a) 0
+
+unfoldable pub from_right : List ℕ → ℕ → ℕ
+from_right [] a = 0
+from_right (k ∷ rest) a = cond (eqb (a / 2 ^ k % 2) 0) (1 + from_right rest a) 0
+
+unfoldable pub ones : List ℕ → ℕ → ℕ
+ones [] a = 0
+ones (k ∷ rest) a = a / 2 ^ k % 2 + ones rest a
+
+unfoldable pub filled : ℕ → ℕ
+filled a = cond (eqb (a % 2 ^ 8) 0) 0 255
+
+unfoldable pub apply : Fun → ℕ → ℕ → ℕ
+apply add a b = (a + b) % 2 ^ 32
+apply sub a b = (a + (2 ^ 32 - b)) % 2 ^ 32
+apply and_ a b = bit_and a b
+apply or_ a b = bit_or a b
+apply xor_ a b = bit_xor a b
+apply andn a b = bit_and a (bit_not 32 b)
+apply orn a b = bit_or a (bit_not 32 b)
+apply xnor a b = bit_not 32 (bit_xor a b)
+apply sll a b = a * 2 ^ (b % 32) % 2 ^ 32
+apply srl a b = a / 2 ^ (b % 32)
+apply sra a b = cond (ltb a (2 ^ 31)) (a / 2 ^ (b % 32)) (bit_not 32 (bit_not 32 a / 2 ^ (b % 32)))
+apply slt a b = cond (ltb (signed a) (signed b)) 1 0
+apply sltu a b = cond (ltb a b) 1 0
+apply mul a b = a * b % 2 ^ 32
+apply mulhu a b = a * b / 2 ^ 32
+apply divu a b = cond (eqb b 0) (2 ^ 32 - 1) (a / b)
+apply remu a b = a % b
+apply minu a b = cond (ltb a b) a b
+apply maxu a b = cond (ltb a b) b a
+apply min_ a b = cond (ltb (signed a) (signed b)) a b
+apply max_ a b = cond (ltb (signed a) (signed b)) b a
+apply sh1add a b = (a * 2 + b) % 2 ^ 32
+apply sh2add a b = (a * 4 + b) % 2 ^ 32
+apply sh3add a b = (a * 8 + b) % 2 ^ 32
+apply bset a b = bit_or a (2 ^ (b % 32))
+apply bclr a b = bit_and a (bit_not 32 (2 ^ (b % 32)))
+apply binv a b = bit_xor a (2 ^ (b % 32))
+apply bext a b = a / 2 ^ (b % 32) % 2
+apply rol a b = a * 2 ^ (b % 32) % 2 ^ 32 + a / 2 ^ (32 - b % 32)
+apply ror a b = a / 2 ^ (b % 32) + a * 2 ^ (32 - b % 32) % 2 ^ 32
+apply sext_b a b = extend 8 a
+apply sext_h a b = extend 16 a
+apply zext_b a b = a % 2 ^ 8
+apply zext_h a b = a % 2 ^ 16
+apply same a b = a
+apply mulh a b =
+    (a * b / 2 ^ 32 + cond (ltb a (2 ^ 31)) 0 (2 ^ 32 - b) + cond (ltb b (2 ^ 31)) 0 (2 ^ 32 - a)) % 2 ^ 32
+apply mulhsu a b = (a * b / 2 ^ 32 + cond (ltb a (2 ^ 31)) 0 (2 ^ 32 - b)) % 2 ^ 32
+apply div_ a b =
+    cond (eqb b 0) (2 ^ 32 - 1)
+      (cond (ltb a (2 ^ 31))
+        (cond (ltb b (2 ^ 31)) (a / b) (negative (a / without_sign b)))
+        (cond (ltb b (2 ^ 31)) (negative (without_sign a / b)) (without_sign a / without_sign b)))
+apply rem_ a b = cond (ltb a (2 ^ 31)) (a % without_sign b) (negative (without_sign a % without_sign b))
+apply clz a b = from_left every_bit a
+apply ctz a b = from_right every_bit a
+apply cpop a b = ones every_bit a
+apply rev8 a b = a % 2 ^ 8 * 2 ^ 24 + a / 2 ^ 8 % 2 ^ 8 * 2 ^ 16 + a / 2 ^ 16 % 2 ^ 8 * 2 ^ 8 + a / 2 ^ 24 % 2 ^ 8
+apply orc_b a b =
+    filled a + filled (a / 2 ^ 8) * 2 ^ 8 + filled (a / 2 ^ 16) * 2 ^ 16 + filled (a / 2 ^ 24) * 2 ^ 24
+-- `b` as it stands in the instruction: from which bit on in its lowest 5 bits; from bit 6 on, how many, less one.
+apply some_bits a b = a / 2 ^ (b % 32) % 2 ^ (b / 64 % 8 + 1)
+apply pack a b = a % 2 ^ 16 + b % 2 ^ 16 * 2 ^ 16
+apply packh a b = a % 2 ^ 8 + b % 2 ^ 8 * 2 ^ 8
+
+-- The comparisons that a branch can ask for.
+pub data Test : Type 0 where
+  eq lt ltu : Test
+
+unfoldable pub passes : Test → ℕ → ℕ → Bool
+passes eq a b = eqb a b
+passes lt a b = ltb (signed a) (signed b)
+passes ltu a b = ltb a b
+
+-- What an instruction works on: a register, or a number that stands in the instruction.
+pub data Arg : Type 0 where
+  reg : ℕ → Arg
+  num : ℕ → Arg
+
+pub data Op : Type 0 where
+  -- `rd := f a b`
+  compute : (rd : ℕ) → (f : Fun) → (a b : Arg) → Op
+  -- `rd :=` what the bus returns for the `bytes` bytes at `base + offset`, passed through `as_`
+  load : (rd bytes : ℕ) → (as_ : Fun) → (base offset : ℕ) → Op
+  -- the lowest `bytes` bytes of `from_` go to `base + offset`
+  store : (bytes base offset from_ : ℕ) → Op
+  -- jumps if the test on two registers gives `if_`
+  branch : (t : Test) → (if_ : Bool) → (a b : ℕ) → Op
+  -- jumps, and `rd :=` the address after it
+  jump : (rd : ℕ) → Op
+  -- the same, to `base + offset`
+  jump_to : (rd base offset : ℕ) → Op
+  unknown : Op
+
+-- A table: bits 25 to 31 of an instruction, then bits 12 to 14, and what it does.
+unfoldable pub two_registers : List (ℕ × Fun)
+two_registers = [
+  (0x000, add), (0x200, sub), (0x001, sll), (0x002, slt), (0x003, sltu), (0x004, xor_), (0x005, srl),
+  (0x205, sra), (0x006, or_), (0x007, and_), (0x204, xnor), (0x206, orn), (0x207, andn), (0x010, mul),
+  (0x011, mulh), (0x012, mulhsu), (0x013, mulhu), (0x014, div_), (0x015, divu), (0x016, rem_),
+  (0x017, remu), (0x044, pack), (0x047, packh), (0x054, min_), (0x055, minu), (0x056, max_), (0x057, maxu),
+  (0x102, sh1add), (0x104, sh2add), (0x106, sh3add), (0x141, bset), (0x241, bclr), (0x341, binv),
+  (0x245, bext), (0x301, rol), (0x305, ror) ]
+
+-- The same for shifts and single bits by a number,
+unfoldable pub by_places : List (ℕ × Fun)
+by_places = [
+  (0x001, sll), (0x005, srl), (0x205, sra), (0x141, bset), (0x241, bclr), (0x341, binv), (0x245, bext),
+  (0x305, ror) ]
+
+-- and, by bits 12 to 14 alone, for everything else with a number.
+unfoldable pub with_number : List (ℕ × Fun)
+with_number = [ (0, add), (2, slt), (3, sltu), (4, xor_), (6, or_), (7, and_) ]
+
+unfoldable pub find : List (ℕ × Fun) → ℕ → Option Fun
+find [] key = none
+find (p ∷ rest) key = cond (eqb p.0 key) (some p.1) (find rest key)
+
+unfoldable pub does : Option Fun → ℕ → Arg → Arg → Op
+does none rd a b = unknown
+does (some f) rd a b = compute rd f a b
+
+-- Instructions of 32 bits.
+unfoldable pub meaning_wide : ℕ → ℕ → Op
+meaning_wide pc c =
+    let op = c % 128 in
+    let rd = field c 7 5 in
+    let f3 = field c 12 3 in
+    let a = field c 15 5 in
+    let b = field c 20 5 in
+    let key = field c 25 7 * 16 + f3 in
+    let n = extend 12 (field c 20 12) in
+    cond (eqb op 0x37) (compute rd add (num (field c 12 20 * 2 ^ 12)) (num 0))      -- lui
+    (cond (eqb op 0x17) (compute rd add (num pc) (num (field c 12 20 * 2 ^ 12)))    -- auipc
+    (cond (eqb op 0x6f) (jump rd)                                                   -- jal
+    (cond (eqb op 0x67) (jump_to rd a n)                                            -- jalr
+    (cond (eqb op 0x63)                                                             -- branches
+        (cond (eqb f3 0) (branch eq true a b) (cond (eqb f3 1) (branch eq false a b)
+        (cond (eqb f3 4) (branch lt true a b) (cond (eqb f3 5) (branch lt false a b)
+        (cond (eqb f3 6) (branch ltu true a b) (cond (eqb f3 7) (branch ltu false a b) unknown))))))
+    (cond (eqb op 0x03)                                                             -- loads
+        (cond (eqb f3 0) (load rd 1 sext_b a n) (cond (eqb f3 1) (load rd 2 sext_h a n)
+        (cond (eqb f3 2) (load rd 4 same a n) (cond (eqb f3 4) (load rd 1 zext_b a n)
+        (cond (eqb f3 5) (load rd 2 zext_h a n) unknown)))))
+    (cond (eqb op 0x23)                                                             -- stores
+        (cond (ltb f3 3) (store (2 ^ f3) a (extend 12 (field c 25 7 * 32 + rd)) b) unknown)
+    (cond (eqb op 0x33)                                                             -- two registers
+        (cond (eqb key 0x044 && eqb b 0) (compute rd zext_h (reg a) (num 0))
+            (does (find two_registers key) rd (reg a) (reg b)))
+    (cond (eqb op 0x13)                                                             -- a register and a number
+        (cond (eqb f3 1 || eqb f3 5)
+            (cond (eqb key 0x301 && eqb b 4) (compute rd sext_b (reg a) (num 0))
+            (cond (eqb key 0x301 && eqb b 5) (compute rd sext_h (reg a) (num 0))
+            (cond (eqb key 0x301 && eqb b 0) (compute rd clz (reg a) (num 0))
+            (cond (eqb key 0x301 && eqb b 1) (compute rd ctz (reg a) (num 0))
+            (cond (eqb key 0x301 && eqb b 2) (compute rd cpop (reg a) (num 0))
+            (cond (eqb key 0x345 && eqb b 24) (compute rd rev8 (reg a) (num 0))
+            (cond (eqb key 0x145 && eqb b 7) (compute rd orc_b (reg a) (num 0))
+                (does (find by_places key) rd (reg a) (num b)))))))))
+            (does (find with_number f3) rd (reg a) (num n)))
+    (cond (eqb op 0x0b)                                                             -- h3.bextmi
+        (cond (eqb f3 4 && eqb (field c 29 3) 0 && eqb (field c 25 1) 0)
+            (compute rd some_bits (reg a) (num (field c 20 9))) unknown)
+    unknown)))))))))
+
+-- Instructions of 16 bits: the three groups.
+unfoldable pub meaning_0 : ℕ → Op
+meaning_0 c =
+    let f3 = field c 13 3 in
+    let r = 8 + field c 2 3 in
+    let base = 8 + field c 7 3 in
+    let words = field c 10 3 * 8 + field c 6 1 * 4 + field c 5 1 * 64 in
+    let bytes = field c 6 1 + field c 5 1 * 2 in
+    let k = field c 10 3 in
+    cond (eqb f3 0)                                                                 -- c.addi4spn
+        (compute r add (reg 2)
+            (num (field c 11 2 * 16 + field c 7 4 * 64 + field c 6 1 * 4 + field c 5 1 * 8)))
+    (cond (eqb f3 2) (load r 4 same base words)                                     -- c.lw
+    (cond (eqb f3 6) (store 4 base words r)                                         -- c.sw
+    (cond (eqb f3 4)
+        (cond (eqb k 0) (load r 1 zext_b base bytes)                                -- c.lbu
+        (cond (eqb k 1)
+            (load r 2 (cond (eqb (field c 6 1) 0) zext_h sext_h) base (field c 5 1 * 2))   -- c.lhu c.lh
+        (cond (eqb k 2) (store 1 base bytes r)                                      -- c.sb
+        (cond (eqb k 3 && eqb (field c 6 1) 0) (store 2 base (field c 5 1 * 2) r)   -- c.sh
+        unknown))))
+    unknown)))
+
+unfoldable pub meaning_1 : ℕ → Op
+meaning_1 c =
+    let f3 = field c 13 3 in
+    let rd = field c 7 5 in
+    let n = extend 6 (field c 12 1 * 32 + field c 2 5) in
+    let a = 8 + field c 7 3 in
+    let b = 8 + field c 2 3 in
+    let k = field c 10 2 in
+    let q = field c 5 2 in
+    cond (eqb f3 0) (compute rd add (reg rd) (num n))                               -- c.addi
+    (cond (eqb f3 1) (jump 1)                                                       -- c.jal
+    (cond (eqb f3 2) (compute rd add (num n) (num 0))                               -- c.li
+    (cond (eqb f3 3)
+        (cond (eqb rd 2)                                                            -- c.addi16sp
+            (compute 2 add (reg 2)
+                (num (extend 10 (field c 12 1 * 512 + field c 6 1 * 16 + field c 5 1 * 64
+                    + field c 3 2 * 128 + field c 2 1 * 32))))
+            (compute rd add (num (n * 2 ^ 12 % 2 ^ 32)) (num 0)))                   -- c.lui
+    (cond (eqb f3 5) (jump 0)                                                       -- c.j
+    (cond (eqb f3 6) (branch eq true a 0)                                           -- c.beqz
+    (cond (eqb f3 7) (branch eq false a 0)                                          -- c.bnez
+    (cond (eqb k 2) (compute a and_ (reg a) (num n))                                -- c.andi
+    (cond (eqb (field c 12 1) 0)
+        (cond (eqb k 0) (compute a srl (reg a) (num (field c 2 5)))                 -- c.srli
+        (cond (eqb k 1) (compute a sra (reg a) (num (field c 2 5)))                 -- c.srai
+        (cond (eqb q 0) (compute a sub (reg a) (reg b))                             -- c.sub
+        (cond (eqb q 1) (compute a xor_ (reg a) (reg b))                            -- c.xor
+        (cond (eqb q 2) (compute a or_ (reg a) (reg b))                             -- c.or
+        (compute a and_ (reg a) (reg b)))))))                                       -- c.and
+    (cond (eqb k 3 && eqb q 2) (compute a mul (reg a) (reg b))                      -- c.mul
+    (cond (eqb k 3 && eqb q 3)
+        (let z = field c 2 3 in
+        cond (eqb z 0) (compute a zext_b (reg a) (num 0))                           -- c.zext.b
+        (cond (eqb z 1) (compute a sext_b (reg a) (num 0))                          -- c.sext.b
+        (cond (eqb z 2) (compute a zext_h (reg a) (num 0))                          -- c.zext.h
+        (cond (eqb z 3) (compute a sext_h (reg a) (num 0))                          -- c.sext.h
+        (cond (eqb z 5) (compute a xor_ (reg a) (num (2 ^ 32 - 1)))                 -- c.not
+        unknown)))))
+    unknown))))))))))
+
+unfoldable pub meaning_2 : ℕ → Op
+meaning_2 c =
+    let f3 = field c 13 3 in
+    let a = field c 7 5 in
+    let b = field c 2 5 in
+    cond (eqb f3 0) (cond (eqb (field c 12 1) 0) (compute a sll (reg a) (num b)) unknown)   -- c.slli
+    (cond (eqb f3 2)                                                                -- c.lwsp
+        (load a 4 same 2 (field c 4 3 * 4 + field c 12 1 * 32 + field c 2 2 * 64))
+    (cond (eqb f3 6) (store 4 2 (field c 9 4 * 4 + field c 7 2 * 64) b)             -- c.swsp
+    (cond (eqb f3 4)
+        (cond (eqb b 0)
+            (cond (eqb a 0) unknown (jump_to (field c 12 1) a 0))                   -- c.jr c.jalr
+            (cond (eqb (field c 12 1) 0) (compute a same (reg b) (num 0))           -- c.mv
+                (compute a add (reg a) (reg b))))                                   -- c.add
+    unknown)))
+
+unfoldable pub meaning : ℕ → ℕ → Op
+meaning pc c =
+    let q = c % 4 in
+    cond (eqb q 3) (meaning_wide pc c)
+    (cond (eqb q 0) (meaning_0 c) (cond (eqb q 1) (meaning_1 c) (meaning_2 c)))

@@ -1,0 +1,253 @@
+-- The checker, and the proof that it is right.
+-- It gets the program and, for each instruction, a number: the most cycles that can still pass until
+-- the goal. Where these numbers come from does not matter. The checker only compares each one with
+-- those of the instructions that can come next, and `on_time` proves that this is enough.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
+from ontime.Instr use
+    accesses, always_jumps, backward, covers_0, covers_1, covers_2, covers_wide, distance, divides,
+    field, is_return, jumps_by_register, loads, may_jump, needs1, needs2, size, supported, wide
+from ontime.Rule use
+    Covered, Done, Follows, Goes, Memory, OnTime, cost, fetch, memory_of, names, on
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The number that is claimed for an address.
+unfoldable pub claimed : List (ℕ × ℕ) → ℕ → Option ℕ
+claimed [] pc = none
+claimed (p ∷ rest) pc = cond (eqb p.0 pc) (some p.1) (claimed rest pc)
+
+mod _ (m : Memory) (slow : ℕ → ℕ) (goal : ℕ → ℕ → Bool) where
+  -- For how long the bus may keep the instruction `c` at `pc` waiting.
+  unfoldable pub late : ℕ → ℕ → ℕ
+  late pc c = cond (accesses c) (slow pc) 0
+
+  -- `w` cycles are enough for what comes after the instruction `c` at `pc`, if it goes to `to`.
+  unfoldable pub enough : List (ℕ × ℕ) → ℕ → ℕ → Bool → ℕ → ℕ → Bool
+  enough most pc c jumped to w = elim (fetch m to) [
+    | none ↦ false
+    | some next ↦ elim (claimed most to) [
+        | none ↦ false
+        | some rest ↦ leb (cost c jumped next to + late pc c + rest) w
+      ]
+  ]
+
+  -- From the instruction at `pc`, is the goal really at most `w` cycles away?
+  unfoldable pub fits : List (ℕ × ℕ) → ℕ → ℕ → Bool
+  fits most pc w = elim (fetch m pc) [
+    | none ↦ false
+    | some c ↦ supported c && (goal pc c
+        || leb 1 w && not (jumps_by_register c)
+          && (always_jumps c || enough most pc c false (on pc c) w)
+          && (not (always_jumps c || may_jump c) || enough most pc c true (names pc c) w))
+  ]
+
+  unfoldable pub all_fit : List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+  all_fit most [] = true
+  all_fit most (p ∷ rest) = fits most p.0 p.1 && all_fit most rest
+
+  -- The first instruction comes after a jump.
+  unfoldable pub starts : List (ℕ × ℕ) → ℕ → ℕ → Bool
+  starts most entry limit = elim (fetch m entry) [
+    | none ↦ false
+    | some c ↦ elim (claimed most entry) [
+        | none ↦ false
+        | some w ↦ leb (1 + cond (wide c && eqb (entry % 4) 2) 2 1 + divides c + w) limit
+      ]
+  ]
+
+  unfoldable pub check : ℕ → ℕ → List (ℕ × ℕ) → Bool
+  check entry limit most = starts most entry limit && all_fit most most
+
+  claimed_fits :
+      (most l : List (ℕ × ℕ)) → all_fit most l ≡ true → (pc w : ℕ) → claimed l pc ≡ some w
+      → fits most pc w ≡ true
+  unfolding all_fit claimed
+  claimed_fits most [] h pc w e = grind_qf
+  claimed_fits most (p ∷ rest) h pc w e =
+      grind_qf λ (h' : all_fit most rest ≡ true) (e' : claimed rest pc ≡ some w).
+        claimed_fits most rest h' pc w e'
+
+-- A jump does not load anything, and asks the bus for nothing.
+pub loads_of_jump : (c : ℕ) → always_jumps c ≡ true → loads c ≡ 0
+unfolding always_jumps loads jumps_by_register field
+loads_of_jump c h = grind
+
+pub accesses_of_jump : (c : ℕ) → always_jumps c ≡ true → accesses c ≡ false
+unfolding always_jumps accesses jumps_by_register field
+accesses_of_jump c h = grind
+
+-- After a jump, the cost does not depend on which jump it was.
+pub cost_after_jump :
+    (a b pc : ℕ) (j : Bool) → always_jumps a ≡ true
+    → cost a j b pc ≡ 1 + cond (wide b && eqb (pc % 4) 2) 2 1 + divides b
+unfolding cost
+cost_after_jump a b pc j h = rw (loads_of_jump a h, h)
+
+mod _ (m : Memory) (slow : ℕ → ℕ) (goal : ℕ → ℕ → Bool) (most : List (ℕ × ℕ)) where
+  -- What `fits` gives when the goal is not reached yet: the next instruction is known, and so is its
+  -- number, and that is small enough.
+  goes_on :
+      (d : Done) (to w : ℕ) → fits m slow goal most d.pc w ≡ true → fetch m d.pc ≡ some d.code
+      → goal d.pc d.code ≡ false → Goes d to
+      → (next rest : ℕ)
+        × (fetch m to ≡ some next)
+        × (claimed most to ≡ some rest)
+        × (cost d.code d.jumped next to + late m slow goal d.pc d.code + rest ≤ w)
+  unfolding fits enough Goes
+  goes_on d to w h there not_yet way = grind_qf
+
+  some_left :
+      (pc c w : ℕ) → fits m slow goal most pc w ≡ true → fetch m pc ≡ some c → goal pc c ≡ false
+      → 1 ≤ w
+  unfolding fits
+  some_left pc c w h there not_yet = grind_qf
+
+  is_covered :
+      (pc c w : ℕ) → fits m slow goal most pc w ≡ true → fetch m pc ≡ some c → supported c ≡ true
+  unfolding fits
+  is_covered pc c w h there = grind_qf
+
+  mod _ (entry limit : ℕ) (r : ℕ → Done) (n : ℕ) (f : Follows m r n)
+      (quick : (i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+      (ok : all_fit m slow goal most most ≡ true) where
+    -- After `i` instructions, the goal has been reached in time,
+    Reached : ℕ → Type 0
+    Reached i =
+        (k : ℕ)
+        × (0 < k)
+        × (k ≤ i)
+        × (goal (r k).pc (r k).code ≡ true)
+        × ((r k).finish ≤ (r 0).finish + limit)
+
+    -- or there is as much time left as is claimed.
+    record OnTheWay (i : ℕ) : Type 0 where
+      left : ℕ
+      some_time : 1 ≤ left
+      claims : claimed most (r i).pc ≡ some left
+      there : fetch m (r i).pc ≡ some (r i).code
+      not_yet : goal (r i).pc (r i).code ≡ false
+      in_time : (r i).finish + left ≤ (r 0).finish + limit
+      covered : Covered r i
+
+    -- The next instruction is known, and within its claim.
+    arrives :
+        (i : ℕ) → i < n → Covered r i → (c w : ℕ) → fetch m (r (suc i)).pc ≡ some c
+        → claimed most (r (suc i)).pc ≡ some w
+        → (r i).finish + cost (r i).code (r i).jumped c (r (suc i)).pc + (r i).waited + w
+            ≤ (r 0).finish + limit
+        → Reached (suc i) ⊎ OnTheWay (suc i)
+    unfolding Covered Reached
+    arrives i l cov c w at claims fast = go (goal (r (suc i)).pc (r (suc i)).code) refl
+      where
+        same : (r (suc i)).code ≡ c
+        same = f.code i l cov c at
+        fit : fits m slow goal most (r (suc i)).pc w ≡ true
+        fit = claimed_fits m slow goal most most ok (r (suc i)).pc w claims
+        now : supported (r (suc i)).code ≡ true
+        now = is_covered (r (suc i)).pc (r (suc i)).code w fit (rw same at)
+        cov' : Covered r (suc i)
+        cov' j k = grind now
+        in_time : (r (suc i)).finish + w ≤ (r 0).finish + limit
+        in_time = omega (f.rule i l cov', rw (← same) at fast)
+        go : (b : Bool) → goal (r (suc i)).pc (r (suc i)).code ≡ b → Reached (suc i) ⊎ OnTheWay (suc i)
+        go true e = inl (suc i, omega, omega, e, omega in_time)
+        go false e = inr record {
+          left = w;
+          some_time = some_left (r (suc i)).pc (r (suc i)).code w fit (rw same at) e;
+          claims = claims;
+          there = rw same at;
+          not_yet = e;
+          in_time = in_time;
+          covered = cov';
+        }
+
+    -- An instruction waits no longer than it may, and only if it is a load or a store.
+    waits_right : (i : ℕ) → i < n → Covered r i → (r i).waited ≤ late m slow goal (r i).pc (r i).code
+    unfolding late
+    waits_right i l cov = go (accesses (r i).code) refl
+      where
+        go : (b : Bool) → accesses (r i).code ≡ b → (r i).waited ≤ cond b (slow (r i).pc) 0
+        go true e = quick i l
+        go false e = omega (f.waits i l cov e)
+
+    onwards : (i : ℕ) → i < n → OnTheWay i → Reached (suc i) ⊎ OnTheWay (suc i)
+    onwards i l o =
+        let fit = claimed_fits m slow goal most most ok (r i).pc o.left o.claims in
+        let (next, rest, at, claims, enough) =
+              goes_on (r i) (r (suc i)).pc o.left fit o.there o.not_yet (f.way i l o.covered) in
+        arrives i l o.covered next rest at claims (omega (waits_right i l o.covered, enough, o.in_time))
+
+    first : (r 1).pc ≡ entry → starts m slow goal most entry limit ≡ true → 0 < n
+        → Reached 1 ⊎ OnTheWay 1
+    unfolding starts Covered
+    first e h l =
+        let (c, w, at, claims, fast) = begins in
+        arrives 0 l (λ j k. absurd omega) c w (rw e at) (rw e claims)
+          (rw (cost_after_jump (r 0).code c (r 1).pc (r 0).jumped f.begins.1, no_wait, e) (omega fast))
+      where
+        no_wait : (r 0).waited ≡ 0
+        no_wait = f.waits 0 l (λ j k. absurd omega) (accesses_of_jump (r 0).code f.begins.1)
+        begins :
+            (c w : ℕ)
+            × (fetch m entry ≡ some c)
+            × (claimed most entry ≡ some w)
+            × (1 + cond (wide c && eqb (entry % 4) 2) 2 1 + divides c + w ≤ limit)
+        begins = grind_qf
+
+    after : (r 1).pc ≡ entry → starts m slow goal most entry limit ≡ true → (i : ℕ) → i < n
+        → Reached (suc i) ⊎ OnTheWay (suc i)
+    unfolding Reached
+    after e h zero l = first e h l
+    after e h (suc i) l = go (after e h i omega)
+      where
+        go : Reached (suc i) ⊎ OnTheWay (suc i) → Reached (suc (suc i)) ⊎ OnTheWay (suc (suc i))
+        go (inl (k, p, q, g, t)) = inl (k, p, omega, g, t)
+        go (inr o) = onwards (suc i) l o
+
+    -- Every instruction takes a cycle, so after `limit` of them nothing is left.
+    grows : (i : ℕ) → i ≤ n → (r 0).finish + i ≤ (r i).finish
+    grows zero l = omega
+    grows (suc i) l = omega (grows i omega, f.later i l)
+
+no_time :
+    (m : Memory) (slow : ℕ → ℕ) (goal : ℕ → ℕ → Bool) (most : List (ℕ × ℕ)) (entry : ℕ)
+    → check m slow goal entry 0 most ≡ true
+    → ⊥
+unfolding check starts
+no_time m slow goal most entry h = grind_qf
+
+-- THE CHECKER IS RIGHT: what it accepts is always on time.
+pub on_time :
+    (m : Memory) (slow : ℕ → ℕ) (entry : ℕ) (goal : ℕ → ℕ → Bool) (limit : ℕ) (most : List (ℕ × ℕ))
+    → check m slow goal entry limit most ≡ true
+    → OnTime m slow entry goal limit
+unfolding check OnTime Reached
+on_time m slow entry goal zero most h r n f quick e long = absurd (no_time m slow goal most entry h)
+on_time m slow entry goal (suc i) most h r n f quick e long =
+    go (after m slow goal most entry (suc i) r n f quick fit e start i long)
+  where
+    start : starts m slow goal most entry (suc i) ≡ true
+    start = grind_qf
+    fit : all_fit m slow goal most most ≡ true
+    fit = grind_qf
+    go :
+        Reached m slow goal most entry (suc i) r n f quick fit (suc i)
+        ⊎ OnTheWay m slow goal most entry (suc i) r n f quick fit (suc i)
+        → (k : ℕ)
+          × (0 < k)
+          × (k ≤ suc i)
+          × (goal (r k).pc (r k).code ≡ true)
+          × ((r k).finish ≤ (r 0).finish + suc i)
+    go (inl reached) = reached
+    go (inr o) =
+        absurd (omega (grows m slow goal most entry (suc i) r n f quick fit (suc i) long, o.in_time, o.some_time))
+
+-- What has to be opened for the checker to run.
+pub unfolding running =
+    (accesses, always_jumps, backward, covers_0, covers_1, covers_2, covers_wide, distance, divides,
+     field, is_return, jumps_by_register, loads, may_jump, needs1, needs2, size, supported, wide,
+     cost, fetch, memory_of, names, on, claimed, late, enough, fits, all_fit, starts, check)

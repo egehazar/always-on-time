@@ -1,0 +1,216 @@
+-- Crc32: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from native.Bits use bit_and-le_right
+from native.Bool use leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, loaded, add, sub, and_, xor_, srl, sh2add, zext_b, same, differ, less, at_least,
+    time, so, soon, short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0xca15, 0x6b7, 0x2000, 0x962e, 0x8693, 0x6, 0x819c, 0x5713, 0x45, 0x585,
+  0x8d3d, 0x893d, 0x4533, 0x20d5, 0x4108, 0x8391, 0x8f29, 0x8fb9, 0x8bbd, 0xc7b3, 0x20d7, 0x4388,
+  0x8311, 0x8d39, 0x1ee3, 0xfcb6, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- lfs_crc: at most 6 + 17 * a2 cycles.
+-- Given at the call: buffer(a1, a2).
+unfoldable lfs_crc_marks : Marks
+lfs_crc_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub lfs_crc_facts : List Fact
+lfs_crc_facts = [
+  at_least (at_call 11) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 11),
+  at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+
+unfoldable pub lfs_crc_most : Span
+lfs_crc_most = time 4 [ (17, at_call 12) ]
+
+unfoldable pub lfs_crc_callee : Callee
+lfs_crc_callee =
+    callee 0x20040006 0xca15 [] [] [] lfs_crc_facts lfs_crc_most [] []
+
+unfoldable lfs_crc_first : Stop
+lfs_crc_first =
+    called 0x20040006 [] [] [] lfs_crc_facts lfs_crc_most
+
+unfoldable lfs_crc_stops : List Stop
+lfs_crc_stops = [
+  record {
+    at = 0x20040012;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (12, add (at_call 11) (at_call 12)),
+        (13, num 0x20000000),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 11) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 11),
+        at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+        at_least (x 11) (at_call 11),
+        at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ];
+      notes = []; age = 0;
+    };
+    most = time 17 [ (17, sub (sub (add (at_call 11) (at_call 12)) (x 11)) (num 1)) ];
+  } ]
+
+unfoldable lfs_crc_calls : List Callee
+lfs_crc_calls = []
+
+unfoldable lfs_crc_left : List Task
+lfs_crc_left = [
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (same (add (at_call 12) (at_call 11)) (add (at_call 11) (at_call 12))),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (at_call 11) (at_call 11)),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (at_call 11)),
+  soon [
+      differ (at_call 12) (num 0),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (time 21 [ (17, sub (sub (add (at_call 11) (at_call 12)) (at_call 11)) (num 1)) ]) (time 4 [ (17, at_call 12) ]),
+  so [
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (x 11) (at_call 11),
+      at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ]
+    (at_least (add (x 11) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (x 11) (at_call 11),
+      at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ]
+    (less (add (x 11) (num 0)) (num 0x20040000)),
+  so []
+    (at_least (add (sh2add (and_ (xor_ (x 10) (zext_b (loaded 0) (num 0))) (num 15)) (num 0x20000000)) (num 0)) (num 0x20000000)),
+  so []
+    (less (add (sh2add (and_ (xor_ (x 10) (zext_b (loaded 0) (num 0))) (num 15)) (num 0x20000000)) (num 0)) (num 0x2003fffd)),
+  so []
+    (at_least (add (sh2add (and_ (xor_ (srl (zext_b (loaded 0) (num 0)) (num 4)) (xor_ (srl (x 10) (num 4)) (loaded 6))) (num 15)) (num 0x20000000)) (num 0)) (num 0x20000000)),
+  so []
+    (less (add (sh2add (and_ (xor_ (srl (zext_b (loaded 0) (num 0)) (num 4)) (xor_ (srl (x 10) (num 4)) (loaded 6))) (num 15)) (num 0x20000000)) (num 0)) (num 0x2003fffd)),
+  so [
+      differ (add (at_call 11) (at_call 12)) (add (x 11) (num 1)),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (x 11) (at_call 11),
+      at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ]
+    (at_least (add (x 11) (num 1)) (at_call 11)),
+  so [
+      differ (add (at_call 11) (at_call 12)) (add (x 11) (num 1)),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (x 11) (at_call 11),
+      at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ]
+    (at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (add (x 11) (num 1))),
+  soon [
+      differ (add (at_call 11) (at_call 12)) (add (x 11) (num 1)),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (x 11) (at_call 11),
+      at_least (sub (add (at_call 11) (at_call 12)) (num 1)) (x 11) ]
+    (time 34 [ (17, sub (sub (add (at_call 11) (at_call 12)) (add (x 11) (num 1))) (num 1)) ]) (time 17 [ (17, sub (sub (add (at_call 11) (at_call 12)) (x 11)) (num 1)) ]) ]
+
+lfs_crc_these :
+    each_once
+        (all_tasks program lfs_crc_marks (to_return 1 lfs_crc_calls [] []) 18 lfs_crc_first lfs_crc_stops)
+      ≡ lfs_crc_left
+unfolding following counting calling short image program patience for_data lfs_crc_marks lfs_crc_facts lfs_crc_most
+  lfs_crc_first lfs_crc_stops lfs_crc_calls lfs_crc_left
+lfs_crc_these = refl
+
+lfs_crc_solved : AllSolved lfs_crc_left
+unfolding lfs_crc_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+lfs_crc_solved =
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 12, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 12, s.reg 11),
+    (λ ρ s h. grind_qf (s.reg 10, bit_and-le_right (eval ρ (xor_ (x 10) (zext_b (loaded 0) (num 0)))) 15),
+    (λ ρ s h. grind_qf (s.reg 10, bit_and-le_right (eval ρ (xor_ (x 10) (zext_b (loaded 0) (num 0)))) 15),
+    (λ ρ s h. grind_qf (s.reg 10, bit_and-le_right (eval ρ (xor_ (srl (zext_b (loaded 0) (num 0)) (num 4)) (xor_ (srl (x 10) (num 4)) (loaded 6)))) 15),
+    (λ ρ s h. grind_qf (s.reg 10, bit_and-le_right (eval ρ (xor_ (srl (zext_b (loaded 0) (num 0)) (num 4)) (xor_ (srl (x 10) (num 4)) (loaded 6)))) 15),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 12, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 12, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 12, s.reg 11), tt)))))))))))))
+
+lfs_crc_returned : AllReturn program patience lfs_crc_calls
+unfolding AllReturn lfs_crc_calls
+lfs_crc_returned = tt
+
+pub lfs_crc_returns : Returns program patience lfs_crc_callee
+unfolding following for_time image program lfs_crc_marks lfs_crc_callee lfs_crc_first
+lfs_crc_returns =
+    returns program lfs_crc_marks 0x20040006 0xca15 [] 1 18 [] [] lfs_crc_facts lfs_crc_most
+      [] [] lfs_crc_calls lfs_crc_stops lfs_crc_left refl lfs_crc_these lfs_crc_solved lfs_crc_returned
+
+unfoldable pub lfs_crc_given : State → Type 0
+lfs_crc_given s = lies_in_memory (s.reg 11) (s.reg 12)
+
+unfoldable pub lfs_crc_cycles : State → ℕ
+lfs_crc_cycles s = 6 + 17 * s.reg 12
+
+pub lfs_crc_on_time : ReturnsInTime program patience 0x20040006 lfs_crc_given lfs_crc_cycles
+unfolding lfs_crc_given lfs_crc_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits lfs_crc_callee lfs_crc_marks lfs_crc_facts lfs_crc_most
+lfs_crc_on_time =
+    on_time program lfs_crc_marks 0x20040006 0xca15 lfs_crc_given lfs_crc_cycles [] [] [] lfs_crc_facts
+      lfs_crc_most [] [] lfs_crc_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 11, c.small 11, c.reg 12, c.small 12, g.0, g.1), (grind_qf (c.reg 11, c.small 11, c.reg 12, c.small 12, g.0, g.1), (grind_qf (c.reg 11, c.small 11, c.reg 12, c.small 12, g.0, g.1), tt))), grind_qf (c.reg 11, c.small 11, c.reg 12, c.small 12, g.0, g.1))

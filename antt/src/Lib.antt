@@ -1,0 +1,28 @@
+-- Always on time: firmware for the RISC-V processor of the RP2350, with a proof that it never takes
+-- longer than it may. The timing rule itself is proved from the processor's circuit, in `formal/`.
+pub mod Instr
+pub mod Rule
+pub mod Check
+pub mod Forever
+pub mod Meaning
+pub mod Runs
+pub mod Symbolic
+pub mod SoundVal
+pub mod Watch
+pub mod SoundStep
+pub mod SoundRun
+pub mod Timed
+pub mod Calls
+pub mod SoundTime
+pub mod MonitorO2
+pub mod MonitorOs
+pub mod MonitorO0
+pub mod Guard
+pub mod Motor
+pub mod GuardRight
+pub mod Claim
+pub mod GuardSafe
+pub mod Possible
+pub mod Short
+pub mod Digits
+pub mod Function

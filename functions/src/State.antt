@@ -1,0 +1,564 @@
+-- State: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Bits use bit_and-le_right
+from native.Bool use eqb, leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State, bytes
+from ontime.Short use
+    num, x, at_call, loaded, ram, add, sub, and_, sll, sh1add, sh2add, zext_h, same, differ, less,
+    at_least, time, so, soon, short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x5b7, 0x2000, 0xa683, 0x1805, 0x737, 0x2000, 0x713, 0x7, 0xa733, 0x20e6,
+  0x871c, 0x637, 0x2000, 0x2803, 0x17c6, 0x7b3, 0x40f5, 0x685, 0x97c2, 0x8abd, 0x8f08, 0xa023, 0x18d5,
+  0x2e23, 0x16f6, 0xd513, 0x47, 0x8082, 0x4118, 0x4154, 0x793, 0x17, 0xf793, 0x3f7, 0x8863, 0xf6,
+  0x972a, 0x423, 0xb7, 0xc11c, 0x4505, 0x8082, 0x4501, 0x8082, 0x6b7, 0x2000, 0xa783, 0x1786, 0x4709,
+  0x8c63, 0x2e7, 0x6863, 0xf7, 0xc3a1, 0xe5ad, 0xac23, 0x1606, 0x4501, 0x8082, 0x470d, 0x9f63, 0xe7,
+  0x7b7, 0x2000, 0xa703, 0x1747, 0x67e1, 0x8793, 0x6a07, 0x8d19, 0xf363, 0xa7, 0xddf9, 0x450d, 0x8082,
+  0x853e, 0x8082, 0x6785, 0x8793, 0x3887, 0xcf63, 0xc7, 0xd5e9, 0x4509, 0x8082, 0xd5e1, 0x4705, 0x7b7,
+  0x2000, 0xac23, 0x16e6, 0xaa23, 0x16a7, 0x4505, 0x8082, 0x737, 0x2000, 0x2783, 0x1707, 0x460d, 0xac23,
+  0x16c6, 0x785, 0x2823, 0x16f7, 0x450d, 0x8082, 0x7b7, 0x2000, 0xa603, 0x1747, 0x793, 0x3e80, 0x8d11,
+  0xfbe3, 0xfca7, 0xac23, 0x16e6, 0xbf6d, 0x7b7, 0x2000, 0xd683, 0x16c7, 0xce89, 0x7b7, 0x2000, 0x8793,
+  0x207, 0x96be, 0x4501, 0x8398, 0x785, 0x8d39, 0x9de3, 0xfed7, 0x8082, 0x4501, 0x8082, 0x4110, 0xce11,
+  0x47b3, 0x20a6, 0x8732, 0x4394, 0x177d, 0x17f1, 0xc794, 0xff65, 0xc14c, 0x47f9, 0xf463, 0xc7, 0x8082,
+  0xc14c, 0x605, 0xc110, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- average: at most 19 cycles.
+-- Given at the call: at < 16 (at is at 0x20000180).
+unfoldable average_marks : Marks
+average_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. cond (eqb pc 0x2004002e) (0x20000000, 32) (for_data))
+      (λ pc. none)
+
+unfoldable pub average_facts : List Fact
+average_facts = [ less (ram 4 0 0x20000180) (num 16) ]
+
+unfoldable pub average_most : Span
+average_most = time 16 []
+
+unfoldable pub average_callee : Callee
+average_callee =
+    callee 0x20040006 0x200005b7 [] [ (0x20000180, 4) ] [] average_facts average_most [ (0x20000000, 32), (0x2000017c, 8) ] []
+
+unfoldable average_first : Stop
+average_first =
+    called 0x20040006 [] [ (0x20000180, 4) ] [] average_facts average_most
+
+unfoldable average_stops : List Stop
+average_stops = []
+
+unfoldable average_calls : List Callee
+average_calls = []
+
+unfoldable average_left : List Task
+average_left = [
+  so [ less (ram 4 0 0x20000180) (num 16) ]
+    (less (add (sh1add (ram 4 0 0x20000180) (num 0x20000000)) (num 0)) (num 0x2003ffff)),
+  so [ less (ram 4 0 0x20000180) (num 16) ]
+    (at_least (add (sh1add (ram 4 0 0x20000180) (num 0x20000000)) (num 0)) (num 0x20000000)),
+  so [ less (ram 4 0 0x20000180) (num 16) ]
+    (less (add (sh1add (ram 4 0 0x20000180) (num 0x20000000)) (num 0)) (num 0x2000001f)) ]
+
+average_these :
+    each_once
+        (all_tasks program average_marks (to_return 0 average_calls [ (0x20000000, 32), (0x2000017c, 8) ] []) 18 average_first average_stops)
+      ≡ average_left
+unfolding following counting calling short image program patience for_data average_marks average_facts average_most
+  average_first average_stops average_calls average_left
+average_these = refl
+
+average_solved : AllSolved average_left
+unfolding average_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+average_solved =
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000180),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000180),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000180), tt)))
+
+average_returned : AllReturn program patience average_calls
+unfolding AllReturn average_calls
+average_returned = tt
+
+pub average_returns : Returns program patience average_callee
+unfolding following for_time image program average_marks average_callee average_first
+average_returns =
+    returns program average_marks 0x20040006 0x200005b7 [] 0 18 [ (0x20000180, 4) ] [] average_facts average_most
+      [ (0x20000000, 32), (0x2000017c, 8) ] [] average_calls average_stops average_left refl average_these average_solved average_returned
+
+unfoldable pub average_given : State → Type 0
+average_given s = (bytes s.ram 4 0x20000180 < 16)
+
+unfoldable pub average_cycles : State → ℕ
+average_cycles s = 19
+
+pub average_on_time : ReturnsInTime program patience 0x20040006 average_given average_cycles
+unfolding average_given average_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits average_callee average_marks average_facts average_most
+average_on_time =
+    on_time program average_marks 0x20040006 0x200005b7 average_given average_cycles [] [ (0x20000180, 4) ] [] average_facts
+      average_most [ (0x20000000, 32), (0x2000017c, 8) ] [] average_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.ram 4 0x20000180, c.fits 4 0x20000180, g), tt), grind_qf (c.ram 4 0x20000180, c.fits 4 0x20000180, g))
+
+-- put: at most 11 cycles, with a0 = 0x20000124 at the call.
+-- Given at the call: a0 == &port; port[0] < 64 (port[0] is at 0x20000124).
+unfoldable put_marks : Marks
+put_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. cond (eqb pc 0x20040050) (0x2000012c, 64) (for_data))
+      (λ pc. none)
+
+unfoldable pub put_facts : List Fact
+put_facts = [ less (ram 4 0 0x20000124) (num 64) ]
+
+unfoldable pub put_most : Span
+put_most = time 9 []
+
+unfoldable pub put_callee : Callee
+put_callee =
+    callee 0x2004003e 0x4118 [ (10, 0x20000124) ] [ (0x20000124, 4) ] [] put_facts put_most [ (0x20000124, 4), (0x2000012c, 64) ] []
+
+unfoldable put_first : Stop
+put_first =
+    called 0x2004003e [ (10, 0x20000124) ] [ (0x20000124, 4) ] [] put_facts put_most
+
+unfoldable put_stops : List Stop
+put_stops = []
+
+unfoldable put_calls : List Callee
+put_calls = []
+
+unfoldable put_left : List Task
+put_left = [
+  so [
+      differ (loaded 1) (and_ (add (ram 4 0 0x20000124) (num 1)) (num 63)),
+      less (ram 4 0 0x20000124) (num 64) ]
+    (at_least (add (add (ram 4 0 0x20000124) (num 0x20000124)) (num 8)) (num 0x2000012c)),
+  so [
+      differ (loaded 1) (and_ (add (ram 4 0 0x20000124) (num 1)) (num 63)),
+      less (ram 4 0 0x20000124) (num 64) ]
+    (less (add (add (ram 4 0 0x20000124) (num 0x20000124)) (num 8)) (num 0x2000016c)) ]
+
+put_these :
+    each_once
+        (all_tasks program put_marks (to_return 0 put_calls [ (0x20000124, 4), (0x2000012c, 64) ] []) 11 put_first put_stops)
+      ≡ put_left
+unfolding following counting calling short image program patience for_data put_marks put_facts put_most
+  put_first put_stops put_calls put_left
+put_these = refl
+
+put_solved : AllSolved put_left
+unfolding put_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+put_solved =
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000124, bit_and-le_right (eval ρ (add (ram 4 0 0x20000124) (num 1))) 63),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000124, bit_and-le_right (eval ρ (add (ram 4 0 0x20000124) (num 1))) 63), tt))
+
+put_returned : AllReturn program patience put_calls
+unfolding AllReturn put_calls
+put_returned = tt
+
+pub put_returns : Returns program patience put_callee
+unfolding following for_time image program put_marks put_callee put_first
+put_returns =
+    returns program put_marks 0x2004003e 0x4118 [ (10, 0x20000124) ] 0 11 [ (0x20000124, 4) ] [] put_facts put_most
+      [ (0x20000124, 4), (0x2000012c, 64) ] [] put_calls put_stops put_left refl put_these put_solved put_returned
+
+unfoldable pub put_given : State → Type 0
+put_given s = (s.reg 10 ≡ 0x20000124) × (bytes s.ram 4 0x20000124 < 64)
+
+unfoldable pub put_cycles : State → ℕ
+put_cycles s = 11
+
+pub put_on_time : ReturnsInTime program patience 0x2004003e put_given put_cycles
+unfolding put_given put_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits put_callee put_marks put_facts put_most
+put_on_time =
+    on_time program put_marks 0x2004003e 0x4118 put_given put_cycles [ (10, 0x20000124) ] [ (0x20000124, 4) ] [] put_facts
+      put_most [ (0x20000124, 4), (0x2000012c, 64) ] [] put_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), tt, (grind_qf (c.ram 4 0x20000124, c.fits 4 0x20000124, g.0, g.1), tt), grind_qf (c.ram 4 0x20000124, c.fits 4 0x20000124, g.0, g.1))
+
+-- step: at most 22 cycles.
+-- Given at the call: state <= 3 (state is at 0x20000178).
+unfoldable step_marks : Marks
+step_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub step_facts : List Fact
+step_facts = [ at_least (num 3) (ram 4 0 0x20000178) ]
+
+unfoldable pub step_most : Span
+step_most = time 19 []
+
+unfoldable pub step_callee : Callee
+step_callee =
+    callee 0x2004005e 0x200006b7 [] [ (0x20000178, 4) ] [] step_facts step_most [ (0x20000170, 12) ] []
+
+unfoldable step_first : Stop
+step_first =
+    called 0x2004005e [] [ (0x20000178, 4) ] [] step_facts step_most
+
+unfoldable step_stops : List Stop
+step_stops = []
+
+unfoldable step_calls : List Callee
+step_calls = []
+
+unfoldable step_left : List Task
+step_left = []
+
+step_these :
+    each_once
+        (all_tasks program step_marks (to_return 0 step_calls [ (0x20000170, 12) ] []) 18 step_first step_stops)
+      ≡ step_left
+unfolding following counting calling short image program patience for_data step_marks step_facts step_most
+  step_first step_stops step_calls step_left
+step_these = refl
+
+step_solved : AllSolved step_left
+unfolding step_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+step_solved =
+    tt
+
+step_returned : AllReturn program patience step_calls
+unfolding AllReturn step_calls
+step_returned = tt
+
+pub step_returns : Returns program patience step_callee
+unfolding following for_time image program step_marks step_callee step_first
+step_returns =
+    returns program step_marks 0x2004005e 0x200006b7 [] 0 18 [ (0x20000178, 4) ] [] step_facts step_most
+      [ (0x20000170, 12) ] [] step_calls step_stops step_left refl step_these step_solved step_returned
+
+unfoldable pub step_given : State → Type 0
+step_given s = (bytes s.ram 4 0x20000178 ≤ 3)
+
+unfoldable pub step_cycles : State → ℕ
+step_cycles s = 22
+
+pub step_on_time : ReturnsInTime program patience 0x2004005e step_given step_cycles
+unfolding step_given step_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits step_callee step_marks step_facts step_most
+step_on_time =
+    on_time program step_marks 0x2004005e 0x200006b7 step_given step_cycles [] [ (0x20000178, 4) ] [] step_facts
+      step_most [ (0x20000170, 12) ] [] step_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.ram 4 0x20000178, c.fits 4 0x20000178, g), tt), grind_qf (c.ram 4 0x20000178, c.fits 4 0x20000178, g))
+
+-- line_check: at most 10 + 5 * length cycles.
+-- Given at the call: length <= 128 (length is at 0x2000016c).
+unfoldable line_check_marks : Marks
+line_check_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub line_check_facts : List Fact
+line_check_facts = [ at_least (num 128) (ram 2 0 0x2000016c) ]
+
+unfoldable pub line_check_most : Span
+line_check_most = time 8 [ (5, ram 2 0 0x2000016c) ]
+
+unfoldable pub line_check_callee : Callee
+line_check_callee =
+    callee 0x200400f4 0x200007b7 [] [ (0x2000016c, 2) ] [] line_check_facts line_check_most [] []
+
+unfoldable line_check_first : Stop
+line_check_first =
+    called 0x200400f4 [] [ (0x2000016c, 2) ] [] line_check_facts line_check_most
+
+unfoldable line_check_stops : List Stop
+line_check_stops = [
+  record {
+    at = 0x2004010a;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 ];
+      mem = [ (0x2000016c, 2, ram 2 0 0x2000016c) ];
+      facts = [
+        same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+        at_least (x 15) (num 0x20000020),
+        at_least (sub (x 13) (num 1)) (x 15) ];
+      notes = []; age = 0;
+    };
+    most = time 5 [ (5, sub (sub (x 13) (x 15)) (num 1)) ];
+  } ]
+
+unfoldable line_check_calls : List Callee
+line_check_calls = []
+
+unfoldable line_check_left : List Task
+line_check_left = [
+  so [
+      differ (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0),
+      at_least (num 128) (ram 2 0 0x2000016c) ]
+    (at_least (sub (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)) (num 1)) (num 0x20000020)),
+  soon [
+      differ (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0),
+      at_least (num 128) (ram 2 0 0x2000016c) ]
+    (time 13 [ (5, sub (sub (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)) (num 0x20000020)) (num 1)) ]) (time 8 [ (5, ram 2 0 0x2000016c) ]),
+  so [
+      same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+      at_least (x 15) (num 0x20000020),
+      at_least (sub (x 13) (num 1)) (x 15) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+      at_least (x 15) (num 0x20000020),
+      at_least (sub (x 13) (num 1)) (x 15) ]
+    (less (add (x 15) (num 0)) (num 0x20040000)),
+  so [
+      differ (add (x 15) (num 1)) (x 13),
+      same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+      at_least (x 15) (num 0x20000020),
+      at_least (sub (x 13) (num 1)) (x 15) ]
+    (at_least (add (x 15) (num 1)) (num 0x20000020)),
+  so [
+      differ (add (x 15) (num 1)) (x 13),
+      same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+      at_least (x 15) (num 0x20000020),
+      at_least (sub (x 13) (num 1)) (x 15) ]
+    (at_least (sub (x 13) (num 1)) (add (x 15) (num 1))),
+  soon [
+      differ (add (x 15) (num 1)) (x 13),
+      same (x 13) (add (zext_h (ram 2 0 0x2000016c) (num 0)) (num 0x20000020)),
+      at_least (x 15) (num 0x20000020),
+      at_least (sub (x 13) (num 1)) (x 15) ]
+    (time 10 [ (5, sub (sub (x 13) (add (x 15) (num 1))) (num 1)) ]) (time 5 [ (5, sub (sub (x 13) (x 15)) (num 1)) ]) ]
+
+line_check_these :
+    each_once
+        (all_tasks program line_check_marks (to_return 1 line_check_calls [] []) 9 line_check_first line_check_stops)
+      ≡ line_check_left
+unfolding following counting calling short image program patience for_data line_check_marks line_check_facts line_check_most
+  line_check_first line_check_stops line_check_calls line_check_left
+line_check_these = refl
+
+line_check_solved : AllSolved line_check_left
+unfolding line_check_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+line_check_solved =
+    (λ ρ s h. grind_qf (s.ram 2 0 0x2000016c),
+    (λ ρ s h. grind_qf (s.ram 2 0 0x2000016c),
+    (λ ρ s h. grind_qf (s.reg 13, s.ram 2 0 0x2000016c, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.ram 2 0 0x2000016c, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13, s.ram 2 0 0x2000016c),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13, s.ram 2 0 0x2000016c),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13, s.ram 2 0 0x2000016c), tt)))))))
+
+line_check_returned : AllReturn program patience line_check_calls
+unfolding AllReturn line_check_calls
+line_check_returned = tt
+
+pub line_check_returns : Returns program patience line_check_callee
+unfolding following for_time image program line_check_marks line_check_callee line_check_first
+line_check_returns =
+    returns program line_check_marks 0x200400f4 0x200007b7 [] 1 9 [ (0x2000016c, 2) ] [] line_check_facts line_check_most
+      [] [] line_check_calls line_check_stops line_check_left refl line_check_these line_check_solved line_check_returned
+
+unfoldable pub line_check_given : State → Type 0
+line_check_given s = (bytes s.ram 2 0x2000016c ≤ 128)
+
+unfoldable pub line_check_cycles : State → ℕ
+line_check_cycles s = 10 + 5 * (bytes s.ram 2 0x2000016c)
+
+pub line_check_on_time : ReturnsInTime program patience 0x200400f4 line_check_given line_check_cycles
+unfolding line_check_given line_check_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits line_check_callee line_check_marks line_check_facts line_check_most
+line_check_on_time =
+    on_time program line_check_marks 0x200400f4 0x200007b7 line_check_given line_check_cycles [] [ (0x2000016c, 2) ] [] line_check_facts
+      line_check_most [] [] line_check_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.ram 2 0x2000016c, c.fits 2 0x2000016c, g), tt), grind_qf (c.ram 2 0x2000016c, c.fits 2 0x2000016c, g))
+
+-- insert: at most 13 + 6 * history[0] cycles, with a0 = 0x200000a0 at the call.
+-- Given at the call: a0 == &history; history[0] <= 31 (history[0] is at 0x200000a0).
+unfoldable insert_marks : Marks
+insert_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. cond (eqb pc 0x2004012a) (0x200000a8, 124) (for_data))
+      (λ pc. none)
+
+unfoldable pub insert_facts : List Fact
+insert_facts = [ at_least (num 31) (ram 4 0 0x200000a0) ]
+
+unfoldable pub insert_most : Span
+insert_most = time 11 [ (6, ram 4 0 0x200000a0) ]
+
+unfoldable pub insert_callee : Callee
+insert_callee =
+    callee 0x2004011a 0x4110 [ (10, 0x200000a0) ] [ (0x200000a0, 4) ] [] insert_facts insert_most [ (0x200000a0, 132) ] []
+
+unfoldable insert_first : Stop
+insert_first =
+    called 0x2004011a [ (10, 0x200000a0) ] [ (0x200000a0, 4) ] [] insert_facts insert_most
+
+unfoldable insert_stops : List Stop
+insert_stops = [
+  record {
+    at = 0x20040124;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (10, num 0x200000a0),
+        (11, at_call 11),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [ (0x200000a0, 4, ram 4 0 0x200000a0) ];
+      facts = [
+        at_least (num 31) (x 12),
+        at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+        at_least (x 12) (x 14),
+        same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+        differ (x 12) (num 0) ];
+      notes = []; age = 0;
+    };
+    most = time 12 [ (6, sub (x 14) (num 1)) ];
+  } ]
+
+unfoldable insert_calls : List Callee
+insert_calls = []
+
+unfoldable insert_left : List Task
+insert_left = [
+  so [ differ (ram 4 0 0x200000a0) (num 0), at_least (num 31) (ram 4 0 0x200000a0) ]
+    (at_least (sub (ram 4 0 0x200000a0) (num 1)) (sub (ram 4 0 0x200000a0) (num 1))),
+  so [ differ (ram 4 0 0x200000a0) (num 0), at_least (num 31) (ram 4 0 0x200000a0) ]
+    (at_least (ram 4 0 0x200000a0) (ram 4 0 0x200000a0)),
+  so [ differ (ram 4 0 0x200000a0) (num 0), at_least (num 31) (ram 4 0 0x200000a0) ]
+    (same (sh2add (ram 4 0 0x200000a0) (num 0x200000a0)) (add (sll (ram 4 0 0x200000a0) (num 2)) (num 0x200000a0))),
+  soon [ differ (ram 4 0 0x200000a0) (num 0), at_least (num 31) (ram 4 0 0x200000a0) ]
+    (time 17 [ (6, sub (ram 4 0 0x200000a0) (num 1)) ]) (time 11 [ (6, ram 4 0 0x200000a0) ]),
+  so [
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (less (add (x 15) (num 0)) (num 0x2003fffd)),
+  so [
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (at_least (add (add (x 15) (num 0xfffffffc)) (num 8)) (num 0x200000a8)),
+  so [
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (less (add (add (x 15) (num 0xfffffffc)) (num 8)) (num 0x20000121)),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (at_least (sub (x 12) (num 1)) (sub (add (x 14) (num 0xffffffff)) (num 1))),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (at_least (x 12) (add (x 14) (num 0xffffffff))),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (same (add (x 15) (num 0xfffffffc)) (add (sll (add (x 14) (num 0xffffffff)) (num 2)) (num 0x200000a0))),
+  soon [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (num 31) (x 12),
+      at_least (sub (x 12) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 12) (x 14),
+      same (x 15) (add (sll (x 14) (num 2)) (num 0x200000a0)),
+      differ (x 12) (num 0) ]
+    (time 18 [ (6, sub (add (x 14) (num 0xffffffff)) (num 1)) ]) (time 12 [ (6, sub (x 14) (num 1)) ]) ]
+
+insert_these :
+    each_once
+        (all_tasks program insert_marks (to_return 2 insert_calls [ (0x200000a0, 132) ] []) 12 insert_first insert_stops)
+      ≡ insert_left
+unfolding following counting calling short image program patience for_data insert_marks insert_facts insert_most
+  insert_first insert_stops insert_calls insert_left
+insert_these = refl
+
+insert_solved : AllSolved insert_left
+unfolding insert_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+insert_solved =
+    (λ ρ s h. grind_qf (s.ram 4 0 0x200000a0),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x200000a0),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x200000a0),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x200000a0),
+    (λ ρ s h. grind_qf (s.reg 12, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 12, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 12, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 12, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.reg 12, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.reg 12, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.reg 12, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.reg 12, s.reg 15), tt))))))))))))
+
+insert_returned : AllReturn program patience insert_calls
+unfolding AllReturn insert_calls
+insert_returned = tt
+
+pub insert_returns : Returns program patience insert_callee
+unfolding following for_time image program insert_marks insert_callee insert_first
+insert_returns =
+    returns program insert_marks 0x2004011a 0x4110 [ (10, 0x200000a0) ] 2 12 [ (0x200000a0, 4) ] [] insert_facts insert_most
+      [ (0x200000a0, 132) ] [] insert_calls insert_stops insert_left refl insert_these insert_solved insert_returned
+
+unfoldable pub insert_given : State → Type 0
+insert_given s = (s.reg 10 ≡ 0x200000a0) × (bytes s.ram 4 0x200000a0 ≤ 31)
+
+unfoldable pub insert_cycles : State → ℕ
+insert_cycles s = 13 + 6 * (bytes s.ram 4 0x200000a0)
+
+pub insert_on_time : ReturnsInTime program patience 0x2004011a insert_given insert_cycles
+unfolding insert_given insert_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits insert_callee insert_marks insert_facts insert_most
+insert_on_time =
+    on_time program insert_marks 0x2004011a 0x4110 insert_given insert_cycles [ (10, 0x200000a0) ] [ (0x200000a0, 4) ] [] insert_facts
+      insert_most [ (0x200000a0, 132) ] [] insert_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), tt, (grind_qf (c.ram 4 0x200000a0, c.fits 4 0x200000a0, g.0, g.1), tt), grind_qf (c.ram 4 0x200000a0, c.fits 4 0x200000a0, g.0, g.1))

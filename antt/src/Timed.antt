@@ -1,0 +1,486 @@
+-- Following a program along all its ways, as in Symbolic.antt, and counting the cycles on the way. So the
+-- time may depend on what is in the registers: on how many rounds of a loop are left, for example. And a
+-- function may be called from several places.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from ontime.Instr use accesses, always_jumps, backward, divides, loads, needs1, needs2, supported, wide
+from ontime.Meaning use Fun, Test, meaning
+from ontime.Rule use Memory, cost, fetch, names, on
+from ontime.Symbolic use
+    AllHold, Cases, Duty, Fact, Holds, Known, Marks, Name, Rules, Val, arrive, clear, combine, equal, eval, from_here, holds,
+    all_of_memory, away, goes_in, in_one, look, never, outcome, same_fact, same_facts, same_val, settle, settled, shares, spared, starting, stays_in, subst
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- A NUMBER OF CYCLES that can depend on values: `base`, and for each pair so many times the value.
+pub record Span : Type 0 where
+  pub base : ℕ
+  pub times : List (ℕ × Val)
+
+unfoldable pub total : (Name → ℕ) → List (ℕ × Val) → ℕ
+total ρ [] = 0
+total ρ (p ∷ l) = p.0 * eval ρ p.1 + total ρ l
+
+unfoldable pub worth : (Name → ℕ) → Span → ℕ
+worth ρ s = s.base + total ρ s.times
+
+unfoldable pub cycles : ℕ → Span
+cycles n = record { base = n; times = [] }
+
+-- `n` cycles more, and with other values in place of the names.
+unfoldable pub moved : (Name → Val) → List (ℕ × Val) → List (ℕ × Val)
+moved σ [] = []
+moved σ (p ∷ l) = (p.0, subst σ p.1) ∷ moved σ l
+
+unfoldable pub later_by : ℕ → (Name → Val) → Span → Span
+later_by n σ s = record { base = n + s.base; times = moved σ s.times }
+
+-- The same number, with what the facts decide, and with everything added up that is known.
+unfoldable pub add_up : ℕ → Val → Span → Span
+add_up k (Val.num n) s = record { base = k * n + s.base; times = s.times }
+add_up k v s = record { base = s.base; times = (k, v) ∷ s.times }
+
+unfoldable pub summed : List Fact → ℕ → List (ℕ × Val) → Span
+summed facts base [] = cycles base
+summed facts base (p ∷ l) = add_up p.0 (settle facts p.1) (summed facts base l)
+
+-- What a name can stand for: a register holds 32 bits, a note says what was in a register, and `n` bytes are
+-- `n` bytes.
+pub record Sized (ρ : Name → ℕ) : Type 0 where
+  pub reg : (a : ℕ) → ρ (Name.register a) < 2 ^ 32
+  pub noted : (a : ℕ) → ρ (Name.noted a) < 2 ^ 32
+  pub ram : (n k a : ℕ) → ρ (Name.held n k a) < 256 ^ n
+
+-- WHAT IS LEFT TO SHOW: a claim about values, wherever the facts hold; or that there, one number of cycles
+-- is not larger than another one.
+pub data Task : Type 0 where
+  so : Duty → Task
+  soon : (facts : List Fact) → (less more : Span) → Task
+
+unfoldable pub Solved : Task → Type 0
+Solved (so d) = (ρ : Name → ℕ) → Sized ρ → AllHold ρ d.facts → Holds ρ d.claim
+Solved (soon facts less more) =
+    (ρ : Name → ℕ) → Sized ρ → AllHold ρ facts → worth ρ less ≤ worth ρ more
+
+unfoldable pub AllSolved : List Task → Type 0
+AllSolved [] = Unit
+AllSolved (t ∷ l) = Solved t × AllSolved l
+
+-- The facts that have to do with some values: those that share a name with one of them; then also those that
+-- share a name with these facts, and so on, `k` steps further. All facts, if there are no values, because a
+-- claim about none can only be true if this way does not exist; and from 9 steps on.
+unfoldable pub shares_any : Val → List Val → Bool
+shares_any v [] = false
+shares_any v (w ∷ l) = shares v w || shares_any v l
+
+unfoldable pub touching : List Fact → List Val → List Fact
+touching [] l = []
+touching (f ∷ rest) l =
+    cond (shares_any f.left l || shares_any f.right l) (f ∷ touching rest l) (touching rest l)
+
+unfoldable pub values_of : List Fact → List Val → List Val
+values_of [] l = l
+values_of (f ∷ rest) l = f.left ∷ f.right ∷ values_of rest l
+
+unfoldable pub nearby : ℕ → List Fact → List Val → List Fact
+nearby zero facts l = touching facts l
+nearby (suc k) facts l = nearby k facts (values_of (touching facts l) l)
+
+unfoldable pub of_use : ℕ → List Fact → List Val → List Fact
+of_use k facts [] = facts
+of_use k facts (v ∷ l) = cond (leb 9 k) facts (nearby k facts (v ∷ l))
+
+-- For a claim about two numbers, which can only be true if this way does not exist, all facts are of use.
+unfoldable pub numbers_only : Val → Val → Bool
+numbers_only (Val.num a) (Val.num b) = true
+numbers_only u v = false
+
+unfoldable pub for_claim : ℕ → List Fact → Fact → List Fact
+for_claim k facts f = cond (numbers_only f.left f.right) facts (of_use k facts (f.left ∷ f.right ∷ []))
+
+-- The tasks for some claims about values, in front of others,
+unfoldable pub claiming : ℕ → List Fact → List Fact → List Task → List Task
+claiming k facts [] rest = rest
+claiming k facts (f ∷ l) rest =
+    cond (clear facts (settled facts f)) (claiming k facts l rest)
+      (so (record { facts = for_claim k facts (settled facts f); claim = settled facts f })
+        ∷ claiming k facts l rest)
+
+unfoldable pub factors : List (ℕ × Val) → List Val
+factors [] = []
+factors (p ∷ l) = p.1 ∷ factors l
+
+unfoldable pub same_times : List (ℕ × Val) → List (ℕ × Val) → Bool
+same_times [] [] = true
+same_times (p ∷ l) (q ∷ l') = eqb p.0 q.0 && same_val p.1 q.1 && same_times l l'
+same_times _ _ = false
+
+unfoldable pub nothing : List (ℕ × Val) → Bool
+nothing [] = true
+nothing _ = false
+
+-- and for a claim about time: none, if one can see that it is so.
+unfoldable pub in_time : ℕ → List Fact → Span → Span → List Task → List Task
+in_time k facts less more rest =
+    let a = summed facts less.base less.times in
+    let b = summed facts more.base more.times in
+    cond (leb a.base b.base && (nothing a.times || same_times a.times b.times)) rest
+      (soon (of_use k facts (factors (a.times ++ b.times))) a b ∷ rest)
+
+unfoldable pub impossible : ℕ → Known → List Task
+impossible k q = claiming k q.facts (never ∷ []) []
+
+-- A STOP is a place in the program with what is always true there, as in Symbolic.antt, and with the most
+-- cycles that can pass from there to the next goal.
+pub record Stop : Type 0 where
+  pub at : ℕ
+  pub known : Known
+  pub most : Span
+
+-- How long the first instruction can take, after the jump that led to it.
+unfoldable pub first_one : ℕ → ℕ → ℕ
+first_one pc c = 1 + cond (wide c && eqb (pc % 4) 2) 2 1 + divides c
+
+-- The registers that a function has to give back as it found them, by the rules for calls on RISC-V: the
+-- return address, the stack pointer, gp, tp, and s0 to s11.
+unfoldable pub kept : List ℕ
+kept = [ 1, 2, 3, 4, 8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 ]
+
+-- A FUNCTION THAT HAS A PROOF OF ITS OWN: where it begins, and what has to be true at the call: which numbers
+-- are in some registers (the stack pointer, for example), what is in memory, and some facts. Then the proof says
+-- that it returns, at most `most` cycles after the jump into it, with the registers in `keeps` as they were
+-- (these are at least those in `kept`), and that it has changed memory only in these parts. The names are those
+-- that its own proof uses: what is noted under the number of a register is what was in it at the call.
+pub record Callee : Type 0 where
+  pub at : ℕ
+  pub regs : List (ℕ × ℕ)
+  pub mem : List (ℕ × ℕ × Val)
+  pub facts : List Fact
+  pub most : Span
+  pub parts : List (ℕ × ℕ)
+  pub keeps : List ℕ
+
+-- The same with the names that are used where it is called.
+unfoldable pub as_registers : Name → Val
+as_registers (Name.register a) = Val.the (Name.register a)
+as_registers (Name.loaded k) = Val.the (Name.loaded k)
+as_registers (Name.given k) = Val.the (Name.given k)
+as_registers (Name.noted a) = Val.the (Name.register a)
+as_registers (Name.held n k a) = Val.the (Name.held n k a)
+
+unfoldable pub renamed : List Fact → List Fact
+renamed [] = []
+renamed (f ∷ l) =
+    record {
+      test = f.test; left = subst as_registers f.left; right = subst as_registers f.right; is = f.is;
+    }
+    ∷ renamed l
+
+unfoldable pub renamed_mem : List (ℕ × ℕ × Val) → List (ℕ × ℕ × Val)
+renamed_mem [] = []
+renamed_mem (e ∷ l) = (e.0, e.1, subst as_registers e.2) ∷ renamed_mem l
+
+unfoldable pub numbers : List (ℕ × ℕ) → List (ℕ × Val)
+numbers [] = []
+numbers (p ∷ l) = (p.0, Val.num p.1) ∷ numbers l
+
+unfoldable pub needs : Callee → Known
+needs f = record {
+  regs = numbers f.regs; mem = renamed_mem f.mem; facts = renamed f.facts; notes = []; age = 0;
+}
+
+-- WHAT LASTS while such a function runs: the registers that it gives back, and memory that it leaves alone.
+unfoldable pub one_of_these : ℕ → List ℕ → Bool
+one_of_these a [] = false
+one_of_these a (b ∷ l) = eqb a b || one_of_these a l
+
+unfoldable pub lasts : Callee → Name → Bool
+lasts f (Name.register a) = one_of_these a f.keeps
+lasts f (Name.loaded k) = false
+lasts f (Name.given k) = true
+lasts f (Name.noted j) = true
+lasts f (Name.held n k a) = eqb k 0 && spared f.parts n a
+
+-- Does a value have only such names?
+unfoldable pub only : (Name → Bool) → Val → Bool
+only ok (Val.num n) = true
+only ok (Val.the x) = ok x
+only ok (Val.app f a b) = only ok a && only ok b
+only ok (Val.pick t a b u v) = only ok a && (only ok b && (only ok u && only ok v))
+
+unfoldable pub only_regs : Callee → List (ℕ × Val) → Bool
+only_regs f [] = true
+only_regs f (p ∷ l) = one_of_these p.0 f.keeps && (only (lasts f) p.1 && only_regs f l)
+
+unfoldable pub only_mem : Callee → List (ℕ × ℕ × Val) → Bool
+only_mem f [] = true
+only_mem f (e ∷ l) = spared f.parts e.1 e.0 && (only (lasts f) e.2 && only_mem f l)
+
+unfoldable pub only_facts : Callee → List Fact → Bool
+only_facts f [] = true
+only_facts f (c ∷ l) = only (lasts f) c.left && (only (lasts f) c.right && only_facts f l)
+
+unfoldable pub only_times : Callee → List (ℕ × Val) → Bool
+only_times f [] = true
+only_times f (p ∷ l) = only (lasts f) p.1 && only_times f l
+
+-- The return goes to where register 1 says, and writes to register 0.
+unfoldable pub can_return : Callee → Bool
+can_return f = one_of_these 1 f.keeps && not (one_of_these 0 f.keeps)
+
+-- Is all that is said about a stop still true after the function?
+unfoldable pub lasting : Callee → Stop → Bool
+lasting f s =
+    (can_return f && only_regs f s.known.regs)
+    && (only_mem f s.known.mem && (only_facts f s.known.facts && only_times f s.most.times))
+
+unfoldable pub all_in : List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+all_in parts [] = true
+all_in parts (p ∷ l) = in_one parts p.1 p.0 && all_in parts l
+
+-- What the time is counted to: the goals. How long it may take from one of them to the next, or `none` if
+-- the program is not followed beyond a goal. And the places from which one wants to know exactly how long
+-- it can take: the counting begins anew there, with the number of cycles that it may take. Last, what has
+-- to be in some registers at a goal: what the watcher has noted under a number. (A function has to give
+-- back some registers as it found them.) By what is known, a goal can be one that does not count: the end
+-- of a function is not the goal if it leads back into the program that called it. `reach` says how far to
+-- look for facts that have to do with a claim. `calls` are the functions with a proof of their own, and `parts`
+-- the parts of memory that may be changed at all.
+pub record Clock : Type 0 where
+  pub goal : ℕ → ℕ → Bool
+  pub skip : Known → Bool
+  pub again : Option ℕ
+  pub anew : ℕ → Option ℕ
+  pub back : List (ℕ × ℕ)
+  pub reach : ℕ
+  pub calls : List Callee
+  pub parts : List (ℕ × ℕ)
+
+unfoldable pub given_back : Known → List (ℕ × ℕ) → List Fact
+given_back q [] = []
+given_back q (p ∷ l) =
+    equal (look Name.register q.regs p.0) (look Name.noted q.notes p.1) ∷ given_back q l
+
+-- There can be several stops at one address, for a function that is called from several places. The one is
+-- taken whose numbers are those that are known now.
+unfoldable pub clash : Val → Val → Bool
+clash (Val.num a) (Val.num b) = not (eqb a b)
+clash u v = false
+
+unfoldable pub regs_fit : Known → List (ℕ × Val) → Bool
+regs_fit q [] = true
+regs_fit q (p ∷ l) = not (clash (look Name.register q.regs p.0) p.1) && regs_fit q l
+
+-- A function is taken only if it is known that these numbers are in the registers.
+unfoldable pub regs_are : Known → List (ℕ × ℕ) → Bool
+regs_are q [] = true
+regs_are q (p ∷ l) = same_val (look Name.register q.regs p.0) (Val.num p.1) && regs_are q l
+
+unfoldable pub mem_fits : Known → List (ℕ × ℕ × Val) → Bool
+mem_fits q [] = true
+mem_fits q (e ∷ l) = not (clash (holds q e.1 e.0) e.2) && mem_fits q l
+
+unfoldable pub find_stop : List Stop → ℕ → Known → Option Stop
+find_stop [] pc q = none
+find_stop (s ∷ rest) pc q =
+    cond (eqb s.at pc && (regs_fit q s.known.regs && mem_fits q s.known.mem)) (some s)
+      (find_stop rest pc q)
+
+unfoldable pub find_callee : List Callee → ℕ → Known → Option Callee
+find_callee [] to q = none
+find_callee (f ∷ rest) to q =
+    cond (eqb f.at to && (regs_are q f.regs && mem_fits q f.mem)) (some f) (find_callee rest to q)
+
+-- Where a return leads to, if that is known.
+unfoldable pub back_to : Val → Option ℕ
+back_to (Val.num a) = some (a / 2 * 2)
+back_to v = none
+
+unfoldable pub both : Span → Span → Span
+both a b = record { base = a.base + b.base; times = a.times ++ b.times }
+
+-- EACH NUMBER BY ITSELF, where it is said that a register can hold only a few, and it is not known yet which.
+unfoldable pub number_of : Cases → ℕ → ℕ
+number_of s k = (s.first + s.step * k) % 2 ^ 32
+
+unfoldable pub one_of : Cases → Val → List Fact
+one_of s v =
+    let more_ = combine Fun.sub v (Val.num s.first) in
+    record { test = Test.ltu; left = more_; right = Val.num (s.step * s.count); is = true }
+    ∷ equal (combine Fun.remu more_ (Val.num s.step)) (Val.num 0) ∷ []
+
+unfoldable pub in_case : Cases → ℕ → Known → Known
+in_case s k q = record q {
+  regs = (s.reg, Val.num (number_of s k)) ∷ q.regs;
+  facts = equal (look Name.register q.regs s.reg) (Val.num (number_of s k)) ∷ q.facts;
+}
+
+unfoldable pub each_case : (Known → List Task) → Cases → Known → ℕ → List Task
+each_case go s q zero = []
+each_case go s q (suc k) = go (in_case s k q) ++ each_case go s q k
+
+unfoldable pub is_num : Val → Bool
+is_num (Val.num n) = true
+is_num v = false
+
+unfoldable pub open_cases : Option Cases → Known → Option Cases
+open_cases none q = none
+open_cases (some s) q = cond (is_num (look Name.register q.regs s.reg) || not (leb s.first (2 ^ 32))) none (some s)
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) where
+  -- Did it jump, if it went from the instruction `c` at `pc` to `to`?
+  unfoldable pub went : ℕ → ℕ → ℕ → Bool
+  went pc c to = not (eqb to (on pc c)) || eqb (names pc c) (on pc c)
+
+  -- The most cycles from the end of the instruction `c` at `pc` to the end of the next one.
+  unfoldable pub price : ℕ → ℕ → ℕ → ℕ → ℕ
+  price pc c next to = cost c (went pc c to) next to + cond (accesses c) (marks.slow pc) 0
+
+  unfoldable pub under : List Fact → Span → Option ℕ → List Task → List Task
+  under facts own none rest = rest
+  under facts own (some a) rest = in_time clock.reach facts own (cycles a) rest
+
+  -- Where counting begins with `a` cycles: that is at least one, and not more than from goal to goal.
+  unfoldable pub from_now : ℕ → List Task → List Task
+  from_now a rest = in_time clock.reach [] (cycles 1) (cycles a) (under [] (cycles a) clock.again rest)
+
+  unfoldable pub or_anew : ℕ → ℕ → ℕ
+  or_anew to a = elim (clock.anew to) [ none ↦ a | some b ↦ b ]
+
+  -- Does the jump `c` to `to` call a function with a proof of its own, and is there a stop where it returns?
+  unfoldable pub skips : ℕ → ℕ → Known → Option (Callee × Stop)
+  skips c to q =
+      cond (always_jumps c)
+        (elim (find_callee clock.calls to q) [
+          | none ↦ none
+          | some f ↦ elim (back_to (look Name.register q.regs 1)) [
+              | none ↦ none
+              | some back ↦ elim (find_stop stops back q) [ none ↦ none | some s ↦ some (f, s) ]
+            ]
+        ])
+        none
+
+  -- Then what it needs has to be true at the call, and also all that is said about the stop, which may only be
+  -- about what lasts. And the function, the way back and what comes after it have to fit into the time.
+  unfoldable pub over : Span → ℕ → Known → Callee → Stop → List Task
+  over own spent q f s = elim (fetch m s.at) [
+    | none ↦ impossible clock.reach q
+    | some c ↦
+        cond (supported c && (lasting f s && all_in clock.parts f.parts))
+          (claiming clock.reach q.facts (arrive q (needs f))
+            (claiming clock.reach q.facts (arrive q s.known)
+              (in_time clock.reach q.facts
+                (both (later_by (spent + first_one s.at c) (from_here q) (later_by 0 as_registers f.most))
+                  (later_by 0 (from_here q) s.most))
+                own [])))
+          (impossible clock.reach q)
+  ]
+
+  mod _ (go : ℕ → ℕ → Known → Span → ℕ → List Task) where
+    -- The next instruction is a goal: the counting begins again.
+    unfoldable pub after_goal : ℕ → ℕ → Known → Option ℕ → List Task
+    after_goal to next q none = []
+    after_goal to next q (some a) = elim (find_stop stops to q) [
+      | some s ↦ claiming clock.reach q.facts (arrive q s.known) []
+      | none ↦ from_now (or_anew to a) (go to next q (cycles (or_anew to a)) 0)
+    ]
+
+    -- It is none, and `now` cycles have passed.
+    unfoldable pub before_goal : ℕ → ℕ → Known → Span → ℕ → List Task
+    before_goal to next q own now = elim (find_stop stops to q) [
+      | some s ↦
+          claiming clock.reach q.facts (arrive q s.known)
+            (in_time clock.reach q.facts (later_by now (from_here q) s.most) own [])
+      | none ↦ elim (clock.anew to) [
+          | none ↦ in_time clock.reach q.facts (cycles (suc now)) own (go to next q own now)
+          | some a ↦ in_time clock.reach q.facts (cycles (now + a)) own (from_now a (go to next q (cycles a) 0))
+        ]
+    ]
+
+    unfoldable pub come_to : ℕ → ℕ → Span → ℕ → ℕ × Known → List Task
+    come_to pc c own spent w = elim (fetch m w.0) [
+      | none ↦ impossible clock.reach w.1
+      | some next ↦
+          cond (supported next)
+            (cond (clock.goal w.0 next && not (clock.skip w.1))
+              (claiming clock.reach w.1.facts (given_back w.1 clock.back)
+                (in_time clock.reach w.1.facts (cycles (spent + price pc c next w.0)) own
+                  (after_goal w.0 next w.1 clock.again)))
+              (before_goal w.0 next w.1 own (spent + price pc c next w.0)))
+            (impossible clock.reach w.1)
+    ]
+
+    -- A call of a function with a proof of its own goes straight on to the stop where it returns.
+    unfoldable pub come : ℕ → ℕ → Span → ℕ → ℕ × Known → List Task
+    come pc c own spent w = elim (skips c w.0 w.1) [
+      | none ↦ come_to pc c own spent w
+      | some p ↦ over own spent w.1 p.0 p.1
+    ]
+
+    unfoldable pub ways : ℕ → ℕ → Span → ℕ → List (ℕ × Known) → List Task
+    ways pc c own spent [] = []
+    ways pc c own spent (w ∷ l) = come pc c own spent w ++ ways pc c own spent l
+
+  -- What one instruction asks for, and what comes after it.
+  unfoldable pub one_step : (ℕ → ℕ → Known → Span → ℕ → List Task) → ℕ → ℕ → Span → ℕ → Known → List Task
+  one_step go pc c own spent q =
+      let o = outcome m rules marks (meaning pc c) pc c q in
+      cond (stays_in clock.parts (marks.region pc) (meaning pc c) q)
+        (claiming clock.reach q.facts o.claims (ways go pc c own spent o.ways))
+        (impossible clock.reach q)
+
+  -- Everything that has to be shown on all ways from the instruction `c` at `pc` to the next stops, if the
+  -- goal may still be `own` cycles away from where the counting began, and `spent` of them are gone.
+  unfoldable pub walk : ℕ → ℕ → ℕ → Known → Span → ℕ → List Task
+  walk zero pc c q own spent = impossible clock.reach q
+  walk (suc k) pc c q own spent = elim (open_cases (marks.cases pc) q) [
+    | none ↦ one_step (walk k) pc c own spent q
+    | some s ↦
+        claiming clock.reach q.facts (one_of s (look Name.register q.regs s.reg))
+          (each_case (one_step (walk k) pc c own spent) s q s.count)
+  ]
+
+  unfoldable pub for_stop : ℕ → Stop → List Task
+  for_stop k s = elim (fetch m s.at) [
+    | none ↦ impossible clock.reach s.known
+    | some c ↦
+        cond (supported c)
+          (in_time clock.reach s.known.facts (cycles 1) s.most
+            (under s.known.facts s.most clock.again
+              (under s.known.facts s.most (clock.anew s.at)
+                (walk k s.at c (starting s.known) s.most 0))))
+          (impossible clock.reach s.known)
+  ]
+
+  unfoldable pub for_all : ℕ → List Stop → List Task
+  for_all k [] = []
+  for_all k (s ∷ l) = for_stop k s ++ for_all k l
+
+-- Each task once.
+unfoldable pub same_span : Span → Span → Bool
+same_span a b = eqb a.base b.base && same_times a.times b.times
+
+unfoldable pub same_task : Task → Task → Bool
+same_task (so d) (so e) = same_fact d.claim e.claim && same_facts d.facts e.facts
+same_task (soon f a b) (soon g c d) = same_span a c && same_span b d && same_facts f g
+same_task _ _ = false
+
+unfoldable pub among : Task → List Task → Bool
+among t [] = false
+among t (u ∷ l) = same_task t u || among t l
+
+unfoldable pub each_once : List Task → List Task
+each_once [] = []
+each_once (t ∷ l) = let rest = each_once l in cond (among t rest) rest (t ∷ rest)
+
+-- Everything that has to be worked out to get the tasks of a finished program, together with `following`.
+pub unfolding counting = (
+  cycles, moved, later_by, add_up, summed, shares_any, touching, values_of, nearby, of_use, numbers_only, for_claim,
+  claiming, factors, same_times, nothing, in_time,
+  impossible, given_back, clash, regs_fit, regs_are, mem_fits, find_stop, went, price, under, from_now, or_anew,
+  number_of, one_of, in_case, each_case, is_num, open_cases, kept, as_registers, renamed, renamed_mem, numbers, needs,
+  one_of_these, lasts, only, only_regs, only_mem, only_facts, only_times, can_return, lasting, all_in, find_callee, back_to, both,
+  in_one, away, spared, all_of_memory, goes_in, stays_in, always_jumps, skips, over,
+  after_goal, before_goal, come_to, come, ways, one_step, walk, for_stop, for_all, first_one, same_span, same_task, among,
+  each_once, loads, needs1, needs2, divides, backward, cost)

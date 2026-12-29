@@ -1,0 +1,495 @@
+-- Checksum: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.Bits use bit_and-le_right
+from native.Bool use leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, add, sub, and_, sll, srl, remu, sh1add, same, differ, less, at_least, less_signed,
+    at_least_signed, time, so, soon, short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x7313, 0x15, 0x4801, 0x963, 0x3, 0x5163, 0x6b0, 0x4803, 0x5, 0x15fd, 0x505,
+  0x822, 0x4785, 0xd763, 0x6b7, 0xd613, 0x15, 0x893, 0xfff6, 0x15f9, 0x2633, 0x20a6, 0x87aa, 0x4701,
+  0x8794, 0x789, 0x9736, 0x9de3, 0xfec7, 0x7b3, 0x4110, 0x9693, 0x17, 0x509, 0xa5b3, 0x20b7, 0x8d15,
+  0x4785, 0x8863, 0x2f5, 0x983a, 0x5793, 0x108, 0x4833, 0x808, 0x97c2, 0xd513, 0x107, 0x9fe9, 0x953e,
+  0x1563, 0x3, 0x9d69, 0x8082, 0x4501, 0x9d69, 0x5513, 0x6985, 0x5513, 0x6105, 0x9d69, 0x8082, 0x811c,
+  0x7813, 0xf008, 0x6833, 0xf8, 0xb7e9, 0x4701, 0xb7c1 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- lwip_standard_chksum: at most 3791 cycles.
+-- Given at the call: buffer(a0, a1); a1 <= 1500.
+unfoldable lwip_standard_chksum_marks : Marks
+lwip_standard_chksum_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub lwip_standard_chksum_facts : List Fact
+lwip_standard_chksum_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+  at_least (num 0x5dc) (at_call 11) ]
+
+unfoldable pub lwip_standard_chksum_most : Span
+lwip_standard_chksum_most = time 3788 []
+
+unfoldable pub lwip_standard_chksum_callee : Callee
+lwip_standard_chksum_callee =
+    callee 0x20040006 0x157313 [] [] [] lwip_standard_chksum_facts lwip_standard_chksum_most [] []
+
+unfoldable lwip_standard_chksum_first : Stop
+lwip_standard_chksum_first =
+    called 0x20040006 [] [] [] lwip_standard_chksum_facts lwip_standard_chksum_most
+
+unfoldable lwip_standard_chksum_stops : List Stop
+lwip_standard_chksum_stops = [
+  record {
+    at = 0x20040036;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4 ]
+      ++ [
+        (6, and_ (at_call 10) (num 1)),
+        (8, at_call 8),
+        (9, at_call 9),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+        same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+        at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+        at_least (at_call 11) (add (x 11) (num 2)),
+        same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+        same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+        at_least (x 15) (x 10),
+        at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ];
+      notes = []; age = 0;
+    };
+    most = time 31 [ (5, srl (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 1)) ];
+  } ]
+
+unfoldable lwip_standard_chksum_calls : List Callee
+lwip_standard_chksum_calls = []
+
+unfoldable lwip_standard_chksum_left : List Task
+lwip_standard_chksum_left = [
+  so [
+      same (at_call 11) (num 1),
+      at_least_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (at_call 10) (num 0)) (num 0x20000000)),
+  so [
+      same (at_call 11) (num 1),
+      at_least_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (less (add (at_call 10) (num 0)) (num 0x20040000)),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (sh1add (srl (at_call 11) (num 1)) (at_call 10)) (add (add (at_call 10) (sll (add (srl (at_call 11) (num 1)) (num 0xffffffff)) (num 1))) (num 2))),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (add (srl (at_call 11) (num 1)) (num 0xffffffff)) (sub (srl (add (add (at_call 11) (num 0xfffffffe)) (num 2)) (num 1)) (num 1))),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (add (at_call 11) (num 0xfffffffe)) (num 2)) (sub (at_call 11) (num 1))),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (at_call 11) (add (add (at_call 11) (num 0xfffffffe)) (num 2))),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (add (add (at_call 11) (num 0xfffffffe)) (num 2)) (sub (add (at_call 10) (at_call 11)) (at_call 10))),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (remu (sub (add (at_call 10) (sll (add (srl (at_call 11) (num 1)) (num 0xffffffff)) (num 1))) (at_call 10)) (num 2)) (num 0)),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (at_call 10) (sll (add (srl (at_call 11) (num 1)) (num 0xffffffff)) (num 1))) (at_call 10)),
+  soon [
+      less_signed (num 1) (at_call 11),
+      same (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (time 43 [ (5, srl (sub (add (at_call 10) (sll (add (srl (at_call 11) (num 1)) (num 0xffffffff)) (num 1))) (at_call 10)) (num 1)) ]) (time 3788 []),
+  so [
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (at_call 10) (num 0)) (num 0x20000000)),
+  so [
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (less (add (at_call 10) (num 0)) (num 0x20040000)),
+  so [
+      same (add (at_call 11) (num 0xffffffff)) (num 1),
+      at_least_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (add (at_call 10) (num 1)) (num 0)) (num 0x20000000)),
+  so [
+      same (add (at_call 11) (num 0xffffffff)) (num 1),
+      at_least_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (less (add (add (at_call 10) (num 1)) (num 0)) (num 0x20040000)),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (sh1add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (add (at_call 10) (num 1))) (add (add (add (at_call 10) (num 1)) (sll (add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (num 0xffffffff)) (num 1))) (num 2))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (num 0xffffffff)) (sub (srl (add (add (add (at_call 11) (num 0xffffffff)) (num 0xfffffffe)) (num 2)) (num 1)) (num 1))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (add (add (at_call 11) (num 0xffffffff)) (num 0xfffffffe)) (num 2)) (sub (at_call 11) (num 1))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (at_call 11) (add (add (add (at_call 11) (num 0xffffffff)) (num 0xfffffffe)) (num 2))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (add (add (add (at_call 11) (num 0xffffffff)) (num 0xfffffffe)) (num 2)) (sub (add (at_call 10) (at_call 11)) (add (at_call 10) (num 1)))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (same (remu (sub (add (add (at_call 10) (num 1)) (sll (add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (num 0xffffffff)) (num 1))) (add (at_call 10) (num 1))) (num 2)) (num 0)),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (at_call 10) (num 1)) (add (at_call 10) (num 1))),
+  so [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (at_least (add (add (at_call 10) (num 1)) (sll (add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (num 0xffffffff)) (num 1))) (add (at_call 10) (num 1))),
+  soon [
+      less_signed (num 1) (add (at_call 11) (num 0xffffffff)),
+      less_signed (num 0) (at_call 11),
+      differ (and_ (at_call 10) (num 1)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 0x5dc) (at_call 11) ]
+    (time 47 [ (5, srl (sub (add (add (at_call 10) (num 1)) (sll (add (srl (add (at_call 11) (num 0xffffffff)) (num 1)) (num 0xffffffff)) (num 1))) (add (at_call 10) (num 1))) (num 1)) ]) (time 3788 []),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (less (add (x 15) (num 0)) (num 0x2003ffff)),
+  so [
+      differ (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (same (remu (sub (add (x 10) (sll (x 17) (num 1))) (add (x 15) (num 2))) (num 2)) (num 0)),
+  so [
+      differ (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (at_least (add (x 15) (num 2)) (x 10)),
+  so [
+      differ (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (at_least (add (x 10) (sll (x 17) (num 1))) (add (x 15) (num 2))),
+  soon [
+      differ (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (time 36 [ (5, srl (sub (add (x 10) (sll (x 17) (num 1))) (add (x 15) (num 2))) (num 1)) ]) (time 31 [ (5, srl (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 1)) ]),
+  so [
+      same (sh1add (sub (num 0) (x 17)) (x 11)) (num 1),
+      same (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (at_least (add (sub (add (x 10) (num 2)) (sll (sub (num 0) (x 17)) (num 1))) (num 0)) (num 0x20000000)),
+  so [
+      same (sh1add (sub (num 0) (x 17)) (x 11)) (num 1),
+      same (add (x 15) (num 2)) (x 12),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (x 12) (add (add (x 10) (sll (x 17) (num 1))) (num 2)),
+      same (x 17) (sub (srl (add (x 11) (num 2)) (num 1)) (num 1)),
+      at_least (add (x 11) (num 2)) (sub (at_call 11) (num 1)),
+      at_least (at_call 11) (add (x 11) (num 2)),
+      same (add (x 11) (num 2)) (sub (add (at_call 10) (at_call 11)) (x 10)),
+      same (remu (sub (add (x 10) (sll (x 17) (num 1))) (x 15)) (num 2)) (num 0),
+      at_least (x 15) (x 10),
+      at_least (add (x 10) (sll (x 17) (num 1))) (x 15) ]
+    (less (add (sub (add (x 10) (num 2)) (sll (sub (num 0) (x 17)) (num 1))) (num 0)) (num 0x20040000)) ]
+
+lwip_standard_chksum_these :
+    each_once
+        (all_tasks program lwip_standard_chksum_marks (to_return 2 lwip_standard_chksum_calls [] []) 32 lwip_standard_chksum_first lwip_standard_chksum_stops)
+      ≡ lwip_standard_chksum_left
+unfolding following counting calling short image program patience for_data lwip_standard_chksum_marks lwip_standard_chksum_facts lwip_standard_chksum_most
+  lwip_standard_chksum_first lwip_standard_chksum_stops lwip_standard_chksum_calls lwip_standard_chksum_left
+lwip_standard_chksum_these = refl
+
+lwip_standard_chksum_solved : AllSolved lwip_standard_chksum_left
+unfolding lwip_standard_chksum_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+lwip_standard_chksum_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10, bit_and-le_right (eval ρ (at_call 10)) 1),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12, s.reg 10, s.reg 17, s.reg 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12, s.reg 10, s.reg 17, s.reg 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10, s.reg 17, s.reg 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10, s.reg 17, s.reg 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10, s.reg 17, s.reg 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10, s.reg 17, s.reg 11),
+    (λ ρ s h. grind_qf (s.reg 17, s.reg 11, s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.reg 17, s.reg 11, s.reg 15, s.reg 12, s.noted 10, s.noted 11, s.reg 10), tt))))))))))))))))))))))))))))))))
+
+lwip_standard_chksum_returned : AllReturn program patience lwip_standard_chksum_calls
+unfolding AllReturn lwip_standard_chksum_calls
+lwip_standard_chksum_returned = tt
+
+pub lwip_standard_chksum_returns : Returns program patience lwip_standard_chksum_callee
+unfolding following for_time image program lwip_standard_chksum_marks lwip_standard_chksum_callee lwip_standard_chksum_first
+lwip_standard_chksum_returns =
+    returns program lwip_standard_chksum_marks 0x20040006 0x157313 [] 2 32 [] [] lwip_standard_chksum_facts lwip_standard_chksum_most
+      [] [] lwip_standard_chksum_calls lwip_standard_chksum_stops lwip_standard_chksum_left refl lwip_standard_chksum_these lwip_standard_chksum_solved lwip_standard_chksum_returned
+
+unfoldable pub lwip_standard_chksum_given : State → Type 0
+lwip_standard_chksum_given s = lies_in_memory (s.reg 10) (s.reg 11) × (s.reg 11 ≤ 0x5dc)
+
+unfoldable pub lwip_standard_chksum_cycles : State → ℕ
+lwip_standard_chksum_cycles s = 3791
+
+pub lwip_standard_chksum_on_time : ReturnsInTime program patience 0x20040006 lwip_standard_chksum_given lwip_standard_chksum_cycles
+unfolding lwip_standard_chksum_given lwip_standard_chksum_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits lwip_standard_chksum_callee lwip_standard_chksum_marks lwip_standard_chksum_facts lwip_standard_chksum_most
+lwip_standard_chksum_on_time =
+    on_time program lwip_standard_chksum_marks 0x20040006 0x157313 lwip_standard_chksum_given lwip_standard_chksum_cycles [] [] [] lwip_standard_chksum_facts
+      lwip_standard_chksum_most [] [] lwip_standard_chksum_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), tt)))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1))

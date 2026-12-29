@@ -1,0 +1,6 @@
+{
+  "name": "ontime",
+  "src": "src",
+  "mounts": {"std": "/w/rattle/antt/lib", "native": "/w/rattle/antt/lib/native"},
+  "native-extensions": ["nat"]
+}

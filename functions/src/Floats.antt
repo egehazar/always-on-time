@@ -1,0 +1,1112 @@
+-- Floats: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ
+from native.Bits use bit_and-le_right
+from native.Bool use eqb, leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, add, sub, and_, or_, xor_, sll, srl, sra, sltu, remu, binv, some_bits, same,
+    differ, less, at_least, time, so, short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x1141, 0xc606, 0x2049, 0x40b2, 0x141, 0x8082, 0x1141, 0xc606, 0x288d, 0x40b2,
+  0x141, 0x8082, 0x1141, 0xc606, 0x2a6d, 0x40b2, 0x141, 0x8082, 0x1141, 0xc606, 0x2469, 0x40b2, 0x141,
+  0x8082, 0x1141, 0xc606, 0x2329, 0x40b2, 0x2513, 0x5, 0x141, 0x8082, 0x1141, 0xc606, 0x215d, 0x40b2,
+  0x3513, 0x15, 0x141, 0x8082, 0x1141, 0xc606, 0x238d, 0x40b2, 0x141, 0x8082, 0x1141, 0xc606, 0x2b4d,
+  0x40b2, 0x141, 0x8082, 0x1141, 0xc606, 0x2bfd, 0x40b2, 0x141, 0x8082, 0x1141, 0xc606, 0x2575, 0x40b2,
+  0x141, 0x8082, 0x0, 0x9593, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75, 0xc63, 0x1206, 0x8e63, 0x1206,
+  0x1713, 0x95, 0x9793, 0x95, 0x293, 0xff0, 0xe63, 0xe56, 0x8663, 0x1056, 0x8319, 0x8399, 0x1713,
+  0x29a7, 0x9793, 0x29a7, 0x5463, 0x5, 0x733, 0x40e0, 0x4365, 0xd463, 0x5, 0x7b3, 0x40f0, 0x6763, 0x6d6,
+  0x5b3, 0x40d6, 0xff63, 0xe65, 0xd533, 0x40b7, 0x15b3, 0xb5, 0xb5b3, 0xf5, 0x8d4d, 0x972a, 0xc775,
+  0x5693, 0x41f7, 0x8f35, 0x8f15, 0x1513, 0x6007, 0x1733, 0xa7, 0x156d, 0x8e09, 0x5513, 0x4887, 0x713,
+  0x7f7, 0x972a, 0x5563, 0x207, 0x7a63, 0x56, 0x7633, 0x8d6, 0x65e, 0x706, 0x8325, 0x533, 0xc7, 0x8082,
+  0x5563, 0x6, 0x9513, 0x1f6, 0x8082, 0xf533, 0x8d2, 0x55e, 0x8082, 0x8305, 0x605, 0xbfd9, 0x1, 0x8533,
+  0x40c6, 0x7963, 0x865, 0x55b3, 0x40a7, 0x9533, 0xa5, 0x3533, 0xe5, 0x8dc9, 0x97ae, 0xc3c9, 0xd613,
+  0x41f7, 0x8fb1, 0x8f91, 0x9593, 0x6007, 0x97b3, 0xb7, 0x15ed, 0x8e8d, 0xd593, 0x4887, 0x8793, 0x7f7,
+  0x97ae, 0xd563, 0x207, 0xfa63, 0x56, 0xf6b3, 0x8c6, 0x6de, 0x786, 0x83a5, 0x8533, 0xd7, 0x8082,
+  0xd563, 0x6, 0x1513, 0x1f6, 0x8082, 0xf533, 0x8c2, 0x55e, 0x8082, 0x8385, 0x685, 0xbfd9, 0xeb05,
+  0x9763, 0x256, 0xe785, 0x47b3, 0xb5, 0x83fd, 0xc38d, 0x557d, 0x8082, 0xef89, 0x1c63, 0x56, 0xeb19,
+  0x4733, 0xb5, 0x837d, 0xc719, 0x557d, 0x8082, 0xe299, 0x81dd, 0x5de, 0x852e, 0x8082, 0x4501, 0x8082,
+  0x0, 0xd463, 0x5, 0x1513, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75, 0x293, 0xff0, 0xce25, 0xc6c1, 0xd63,
+  0x856, 0x8463, 0xa56, 0x5813, 0x41f5, 0x1713, 0x85, 0x9793, 0x85, 0x1713, 0x29f7, 0x9793, 0x29f7,
+  0x5b3, 0x2f7, 0x3733, 0x2f7, 0x1513, 0x6007, 0x1733, 0xa7, 0x8e09, 0x9636, 0x613, 0xf826, 0x5963,
+  0x2c0, 0x35b3, 0xb0, 0x8f4d, 0x5593, 0x4887, 0x972e, 0x713, 0x7f7, 0x5c63, 0x7, 0x5063, 0x256, 0x7633,
+  0x906, 0x65e, 0x706, 0x8325, 0x533, 0xc7, 0x8082, 0x8305, 0x605, 0xb7e5, 0x1513, 0x1f8, 0x8082,
+  0xf533, 0x902, 0x55e, 0x8082, 0x9063, 0x256, 0x9793, 0x95, 0xc399, 0x852e, 0x8082, 0x557d, 0x8082,
+  0x1763, 0x56, 0x1593, 0x95, 0xe191, 0x557d, 0x8082, 0x817d, 0x57e, 0x8082, 0x1713, 0x95, 0xff6d,
+  0x9ce3, 0xfe56, 0x9793, 0x95, 0xfbf9, 0x8082, 0x9793, 0x95, 0xf7f9, 0x857d, 0xf533, 0x8a2, 0x55e,
+  0x8082, 0x1, 0x1513, 0x6005, 0x8082, 0x1101, 0xca26, 0x5493, 0x175, 0xc84a, 0xc64e, 0xc452, 0x1993,
+  0x95, 0xce06, 0xcc22, 0xc256, 0xf493, 0xff4, 0x8a2e, 0xd993, 0x99, 0x5913, 0x1f5, 0xc4ad, 0x793,
+  0xff0, 0x8e63, 0x6f4, 0x98e, 0x7b7, 0x400, 0xe9b3, 0xf9, 0x8493, 0xf814, 0x4a81, 0x5793, 0x17a,
+  0x1413, 0x9a, 0xf793, 0xff7, 0x8025, 0x5a13, 0x1fa, 0xc3bd, 0x713, 0xff0, 0x8b63, 0x6e7, 0x40e, 0x737,
+  0x400, 0x8c59, 0x8793, 0xf817, 0x4701, 0x8c9d, 0x9793, 0x2a, 0x8fd9, 0x17fd, 0x46b9, 0x4533, 0x149,
+  0xe163, 0x6f6, 0x697, 0xfffc, 0x8693, 0xcca6, 0x78a, 0x97b6, 0x439c, 0x97b6, 0x8782, 0x8163, 0x209,
+  0x854e, 0x29ad, 0x793, 0xffb5, 0x493, 0xf8a0, 0x99b3, 0xf9, 0x8c89, 0xbf61, 0x4a89, 0x8be3, 0xf809,
+  0x4a8d, 0xbf41, 0x4481, 0x4a85, 0xb769, 0xcc19, 0x8522, 0x2991, 0x793, 0xffb5, 0x1433, 0xf4, 0x793,
+  0xf8a0, 0x8f89, 0xbf71, 0x4709, 0xdc49, 0x470d, 0xbf59, 0x4781, 0x4705, 0xbf41, 0x1713, 0x54, 0xfe63,
+  0xa89, 0x14fd, 0x4781, 0x5613, 0x107, 0xd833, 0x2c9, 0x1693, 0x107, 0x82c1, 0x83c1, 0xf9b3, 0x2c9,
+  0x8442, 0x85b3, 0x306, 0x9c2, 0xe7b3, 0x137, 0xfc63, 0xb7, 0x97ba, 0x413, 0xfff8, 0xe763, 0xe7,
+  0xf563, 0xb7, 0x413, 0xffe8, 0x97ba, 0x8f8d, 0xd5b3, 0x2c7, 0xf7b3, 0x2c7, 0x862e, 0x86b3, 0x2b6,
+  0x7c2, 0xf163, 0x2d7, 0x8833, 0xe7, 0x38b3, 0xf8, 0x8613, 0xfff5, 0x87c2, 0x9863, 0x8, 0x7663, 0xd8,
+  0x8613, 0xffe5, 0x7b3, 0xe8, 0x442, 0x8f95, 0x8c51, 0x37b3, 0xf0, 0x8c5d, 0x8793, 0x7f4, 0x5263,
+  0x6f0, 0x7713, 0x74, 0xc719, 0x7713, 0xf4, 0x4691, 0x363, 0xd7, 0x9436, 0x1713, 0x44, 0x5863, 0x7,
+  0x7b7, 0xf800, 0x17fd, 0x8c7d, 0x8793, 0x804, 0x713, 0xfe0, 0x800d, 0x5363, 0x8f7, 0x4401, 0xa8b5,
+  0x9793, 0x1f9, 0xd993, 0x19, 0xb791, 0x854a, 0x844e, 0x8756, 0x4789, 0x5e3, 0xfef7, 0x478d, 0xe63,
+  0x4f7, 0x4785, 0x13e3, 0xfaf7, 0x4401, 0x4781, 0xa8a1, 0x8552, 0xb7dd, 0x4705, 0x7b3, 0x40f7, 0x476d,
+  0x47e3, 0xfef7, 0x8493, 0x9e4, 0x14b3, 0x94, 0x57b3, 0xf4, 0x34b3, 0x90, 0xe433, 0x97, 0x7793, 0x74,
+  0xc799, 0x7793, 0xf4, 0x4711, 0x8363, 0xe7, 0x943a, 0x1793, 0x54, 0x800d, 0xd0e3, 0xfc07, 0x4401,
+  0x4785, 0xa809, 0x4501, 0x437, 0x40, 0x7b7, 0x40, 0x8c5d, 0x793, 0xff0, 0x426, 0x8025, 0x7de, 0x40f2,
+  0x8fc1, 0x4462, 0x57e, 0x44d2, 0x4942, 0x49b2, 0x4a22, 0x4a92, 0x8d5d, 0x6105, 0x8082, 0x5693, 0x175,
+  0x7b7, 0x80, 0x17fd, 0xd613, 0x175, 0xf693, 0xff6, 0x893, 0xff0, 0xf833, 0xa7, 0x5713, 0x1f5, 0x8fed,
+  0x7613, 0xff6, 0x81fd, 0x4505, 0x9863, 0x116, 0x1563, 0x8, 0x1363, 0xd6, 0xcb81, 0x8082, 0xfe3,
+  0xff16, 0x9de3, 0xfec6, 0x1be3, 0xfef8, 0x4501, 0x8e3, 0xfeb7, 0x4505, 0xf6ed, 0x3533, 0x100, 0x8082,
+  0x737, 0x80, 0x177d, 0x5693, 0x175, 0x7633, 0xa7, 0x5793, 0x1f5, 0xf693, 0xff6, 0xd513, 0x175, 0x813,
+  0xff0, 0x8f6d, 0x7513, 0xff5, 0x81fd, 0x9363, 0x106, 0xe605, 0x1363, 0x105, 0xe30d, 0xee85, 0xe10d,
+  0xea1d, 0xcf01, 0x9513, 0x15, 0x157d, 0x8082, 0xcce3, 0xfea6, 0x6d63, 0xc7, 0x4501, 0x67e3, 0xfee6,
+  0x8082, 0x4509, 0x8082, 0xd275, 0x9b63, 0xf5, 0x53e3, 0xfed5, 0x5b3, 0x40b0, 0xe513, 0x15, 0x8082,
+  0xf57d, 0xf775, 0x533, 0x40f0, 0x6513, 0x15, 0x8082, 0x637, 0x80, 0x5713, 0x175, 0x793, 0xfff6,
+  0x7713, 0xff7, 0x593, 0x7e0, 0x8fe9, 0x5693, 0x1f5, 0xdf63, 0x2e5, 0x593, 0x9d0, 0xd763, 0xe5, 0x537,
+  0x8000, 0x157d, 0x9536, 0x8082, 0xe533, 0xc7, 0x793, 0x950, 0xda63, 0xe7, 0x713, 0xf6a7, 0x1533, 0xe5,
+  0xca99, 0x533, 0x40a0, 0x8082, 0x793, 0x960, 0x8f99, 0x5533, 0xf5, 0xb7fd, 0x4501, 0x8082, 0x5b7,
+  0x80, 0x5793, 0x175, 0x8693, 0xfff5, 0xf793, 0xff7, 0x613, 0x7e0, 0x8ee9, 0x5713, 0x1f5, 0x5d63,
+  0x2f6, 0x613, 0x9f0, 0x8e19, 0x513, 0xfff7, 0xd763, 0x2c7, 0x4501, 0xe705, 0x713, 0x950, 0xe533, 0xb6,
+  0x5763, 0xf7, 0x8793, 0xf6a7, 0x1533, 0xf5, 0x8082, 0x713, 0x960, 0x7b3, 0x40f7, 0x5533, 0xf5, 0x8082,
+  0x4501, 0x8082, 0x1141, 0xc606, 0xc422, 0xc226, 0x87aa, 0xc15d, 0x5713, 0x41f5, 0x4433, 0xa7, 0x8c19,
+  0x5493, 0x1f5, 0x8522, 0x2a35, 0x793, 0x9e0, 0x8f89, 0x713, 0x960, 0x4463, 0x2f7, 0x46a1, 0x463,
+  0x8d5, 0x1561, 0x1433, 0xa4, 0x426, 0x8025, 0x7de, 0x40b2, 0x8fc1, 0x4422, 0x9513, 0x1f4, 0x8d5d,
+  0x4492, 0x141, 0x8082, 0x713, 0x990, 0x5763, 0x4f7, 0x713, 0x1b5, 0x4695, 0x1733, 0xe4, 0x8e89,
+  0x3733, 0xe0, 0x5433, 0xd4, 0x8f41, 0x437, 0xfc00, 0x147d, 0x7693, 0x77, 0x8c79, 0xca8d, 0x8b3d,
+  0x4691, 0x663, 0x2d7, 0x9436, 0x1693, 0x54, 0x5713, 0x34, 0xdf63, 0x6, 0x437, 0x1f80, 0x793, 0x9f0,
+  0x147d, 0x8f89, 0x8c79, 0xbf61, 0x713, 0xffb5, 0x1733, 0xe4, 0xb7d1, 0x800d, 0xb769, 0x4481, 0x4401,
+  0xb751, 0x87ba, 0xb741, 0x1141, 0xc422, 0xc606, 0x842a, 0x4701, 0xcd19, 0x2849, 0x713, 0x9e0, 0x8f09,
+  0x793, 0x960, 0xc163, 0x2e7, 0x46a1, 0xe63, 0x6d5, 0x1561, 0x1433, 0xa4, 0x426, 0x8025, 0x1513, 0x177,
+  0x40b2, 0x8d41, 0x4422, 0x141, 0x8082, 0x793, 0x990, 0xd763, 0x4e7, 0x793, 0x1b5, 0x4695, 0x17b3,
+  0xf4, 0x8e89, 0x37b3, 0xf0, 0x5433, 0xd4, 0x8fc1, 0x437, 0xfc00, 0x147d, 0xf693, 0x77, 0x8c7d, 0xca8d,
+  0x8bbd, 0x4691, 0x8663, 0x2d7, 0x9436, 0x1693, 0x54, 0x5793, 0x34, 0xdf63, 0x6, 0x437, 0x1f80, 0x713,
+  0x9f0, 0x147d, 0x8f09, 0x8c7d, 0xbf79, 0x793, 0xffb5, 0x17b3, 0xf4, 0xb7d1, 0x800d, 0xbf41, 0x873e,
+  0xb771, 0x67c1, 0x7663, 0x2f5, 0x3793, 0x1005, 0xb793, 0x17, 0x78e, 0x713, 0x200, 0x8f1d, 0x5533,
+  0xf5, 0x797, 0xfffc, 0x8793, 0x85a7, 0x97aa, 0xc503, 0x7, 0x533, 0x40a7, 0x8082, 0x737, 0x100, 0x47e1,
+  0x7ee3, 0xfce5, 0x47c1, 0xbfd9 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- __addsf3: at most 54 cycles.
+unfoldable __addsf3_marks : Marks
+__addsf3_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __addsf3_facts : List Fact
+__addsf3_facts = []
+
+unfoldable pub __addsf3_most : Span
+__addsf3_most = time 52 []
+
+unfoldable pub __addsf3_callee : Callee
+__addsf3_callee =
+    callee 0x2004008c 0x1d75460b [] [] [] __addsf3_facts __addsf3_most [] []
+
+unfoldable __addsf3_first : Stop
+__addsf3_first =
+    called 0x2004008c [] [] [] __addsf3_facts __addsf3_most
+
+unfoldable __addsf3_stops : List Stop
+__addsf3_stops = [
+  record {
+    at = 0x200400ce;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4 ]
+      ++ [
+        (5, num 255),
+        (6, num 25),
+        (8, at_call 8),
+        (9, at_call 9),
+        (11, at_call 11),
+        (12, some_bits (at_call 10) (num 471)),
+        (13, some_bits (at_call 11) (num 471)),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [];
+      notes = []; age = 0;
+    };
+    most = time 33 [];
+  } ]
+
+unfoldable __addsf3_calls : List Callee
+__addsf3_calls = []
+
+unfoldable __addsf3_left : List Task
+__addsf3_left = []
+
+__addsf3_these :
+    each_once
+        (all_tasks program __addsf3_marks (to_return 0 __addsf3_calls [] []) 31 __addsf3_first __addsf3_stops)
+      ≡ __addsf3_left
+unfolding following counting calling short image program patience for_data __addsf3_marks __addsf3_facts __addsf3_most
+  __addsf3_first __addsf3_stops __addsf3_calls __addsf3_left
+__addsf3_these = refl
+
+__addsf3_solved : AllSolved __addsf3_left
+unfolding __addsf3_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__addsf3_solved =
+    tt
+
+__addsf3_returned : AllReturn program patience __addsf3_calls
+unfolding AllReturn __addsf3_calls
+__addsf3_returned = tt
+
+pub __addsf3_returns : Returns program patience __addsf3_callee
+unfolding following for_time image program __addsf3_marks __addsf3_callee __addsf3_first
+__addsf3_returns =
+    returns program __addsf3_marks 0x2004008c 0x1d75460b [] 0 31 [] [] __addsf3_facts __addsf3_most
+      [] [] __addsf3_calls __addsf3_stops __addsf3_left refl __addsf3_these __addsf3_solved __addsf3_returned
+
+unfoldable pub __addsf3_given : State → Type 0
+__addsf3_given s = Unit
+
+unfoldable pub __addsf3_cycles : State → ℕ
+__addsf3_cycles s = 54
+
+pub __addsf3_on_time : ReturnsInTime program patience 0x2004008c __addsf3_given __addsf3_cycles
+unfolding __addsf3_given __addsf3_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __addsf3_callee __addsf3_marks __addsf3_facts __addsf3_most
+__addsf3_on_time =
+    on_time program __addsf3_marks 0x2004008c 0x1d75460b __addsf3_given __addsf3_cycles [] [] [] __addsf3_facts
+      __addsf3_most [] [] __addsf3_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __subsf3: at most 55 cycles.
+unfoldable __subsf3_marks : Marks
+__subsf3_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __subsf3_facts : List Fact
+__subsf3_facts = []
+
+unfoldable pub __subsf3_most : Span
+__subsf3_most = time 53 []
+
+unfoldable pub __subsf3_callee : Callee
+__subsf3_callee =
+    callee 0x20040088 0x69f59593 [] [] [] __subsf3_facts __subsf3_most [] []
+
+unfoldable __subsf3_first : Stop
+__subsf3_first =
+    called 0x20040088 [] [] [] __subsf3_facts __subsf3_most
+
+unfoldable __subsf3_stops : List Stop
+__subsf3_stops = [
+  record {
+    at = 0x200400ce;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4 ]
+      ++ [
+        (5, num 255),
+        (6, num 25),
+        (8, at_call 8),
+        (9, at_call 9),
+        (11, binv (at_call 11) (num 31)),
+        (12, some_bits (at_call 10) (num 471)),
+        (13, some_bits (binv (at_call 11) (num 31)) (num 471)),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [];
+      notes = []; age = 0;
+    };
+    most = time 33 [];
+  } ]
+
+unfoldable __subsf3_calls : List Callee
+__subsf3_calls = []
+
+unfoldable __subsf3_left : List Task
+__subsf3_left = []
+
+__subsf3_these :
+    each_once
+        (all_tasks program __subsf3_marks (to_return 0 __subsf3_calls [] []) 31 __subsf3_first __subsf3_stops)
+      ≡ __subsf3_left
+unfolding following counting calling short image program patience for_data __subsf3_marks __subsf3_facts __subsf3_most
+  __subsf3_first __subsf3_stops __subsf3_calls __subsf3_left
+__subsf3_these = refl
+
+__subsf3_solved : AllSolved __subsf3_left
+unfolding __subsf3_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__subsf3_solved =
+    tt
+
+__subsf3_returned : AllReturn program patience __subsf3_calls
+unfolding AllReturn __subsf3_calls
+__subsf3_returned = tt
+
+pub __subsf3_returns : Returns program patience __subsf3_callee
+unfolding following for_time image program __subsf3_marks __subsf3_callee __subsf3_first
+__subsf3_returns =
+    returns program __subsf3_marks 0x20040088 0x69f59593 [] 0 31 [] [] __subsf3_facts __subsf3_most
+      [] [] __subsf3_calls __subsf3_stops __subsf3_left refl __subsf3_these __subsf3_solved __subsf3_returned
+
+unfoldable pub __subsf3_given : State → Type 0
+__subsf3_given s = Unit
+
+unfoldable pub __subsf3_cycles : State → ℕ
+__subsf3_cycles s = 55
+
+pub __subsf3_on_time : ReturnsInTime program patience 0x20040088 __subsf3_given __subsf3_cycles
+unfolding __subsf3_given __subsf3_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __subsf3_callee __subsf3_marks __subsf3_facts __subsf3_most
+__subsf3_on_time =
+    on_time program __subsf3_marks 0x20040088 0x69f59593 __subsf3_given __subsf3_cycles [] [] [] __subsf3_facts
+      __subsf3_most [] [] __subsf3_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __mulsf3: at most 41 cycles.
+unfoldable __mulsf3_marks : Marks
+__mulsf3_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __mulsf3_facts : List Fact
+__mulsf3_facts = []
+
+unfoldable pub __mulsf3_most : Span
+__mulsf3_most = time 39 []
+
+unfoldable pub __mulsf3_callee : Callee
+__mulsf3_callee =
+    callee 0x200401dc 0x5d463 [] [] [] __mulsf3_facts __mulsf3_most [] []
+
+unfoldable __mulsf3_first : Stop
+__mulsf3_first =
+    called 0x200401dc [] [] [] __mulsf3_facts __mulsf3_most
+
+unfoldable __mulsf3_stops : List Stop
+__mulsf3_stops = []
+
+unfoldable __mulsf3_calls : List Callee
+__mulsf3_calls = []
+
+unfoldable __mulsf3_left : List Task
+__mulsf3_left = []
+
+__mulsf3_these :
+    each_once
+        (all_tasks program __mulsf3_marks (to_return 0 __mulsf3_calls [] []) 39 __mulsf3_first __mulsf3_stops)
+      ≡ __mulsf3_left
+unfolding following counting calling short image program patience for_data __mulsf3_marks __mulsf3_facts __mulsf3_most
+  __mulsf3_first __mulsf3_stops __mulsf3_calls __mulsf3_left
+__mulsf3_these = refl
+
+__mulsf3_solved : AllSolved __mulsf3_left
+unfolding __mulsf3_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__mulsf3_solved =
+    tt
+
+__mulsf3_returned : AllReturn program patience __mulsf3_calls
+unfolding AllReturn __mulsf3_calls
+__mulsf3_returned = tt
+
+pub __mulsf3_returns : Returns program patience __mulsf3_callee
+unfolding following for_time image program __mulsf3_marks __mulsf3_callee __mulsf3_first
+__mulsf3_returns =
+    returns program __mulsf3_marks 0x200401dc 0x5d463 [] 0 39 [] [] __mulsf3_facts __mulsf3_most
+      [] [] __mulsf3_calls __mulsf3_stops __mulsf3_left refl __mulsf3_these __mulsf3_solved __mulsf3_returned
+
+unfoldable pub __mulsf3_given : State → Type 0
+__mulsf3_given s = Unit
+
+unfoldable pub __mulsf3_cycles : State → ℕ
+__mulsf3_cycles s = 41
+
+pub __mulsf3_on_time : ReturnsInTime program patience 0x200401dc __mulsf3_given __mulsf3_cycles
+unfolding __mulsf3_given __mulsf3_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __mulsf3_callee __mulsf3_marks __mulsf3_facts __mulsf3_most
+__mulsf3_on_time =
+    on_time program __mulsf3_marks 0x200401dc 0x5d463 __mulsf3_given __mulsf3_cycles [] [] [] __mulsf3_facts
+      __mulsf3_most [] [] __mulsf3_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __divsf3: at most 258 cycles, with sp = 0x20081ff0 at the call.
+unfoldable __divsf3_marks : Marks
+__divsf3_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. cond (eqb pc 0x20040342) (some (record { reg = 15; first = 0x20000000; step = 4; count = 15 })) (none))
+
+-- What has to be in memory at the call (tables of the compiler, and what is given about variables): from where on, and the words.
+unfoldable pub __divsf3_tables : List (ℕ × List ℕ)
+__divsf3_tables = [
+  (0x20000000, [ 0x40450, 0x40476, 0x4047c, 0x40476, 0x404c2, 0x40476, 0x4047c, 0x40450, 0x40450, 0x404c2, 0x4047c,
+    0x4045e, 0x4045e, 0x4045e, 0x404c2 ]) ]
+
+unfoldable pub __divsf3_facts : List Fact
+__divsf3_facts = [ same (num 0x20081ff0) (at_call 2) ]
+
+unfoldable pub __divsf3_most : Span
+__divsf3_most = time 256 []
+
+unfoldable pub __divsf3_callee : Callee
+__divsf3_callee =
+    callee 0x200402b8 0x1101 [ (2, 0x20081ff0) ] [] __divsf3_tables __divsf3_facts __divsf3_most [ (0x20081fd4, 28) ] []
+
+unfoldable __divsf3_first : Stop
+__divsf3_first =
+    called 0x200402b8 [ (2, 0x20081ff0) ] [] __divsf3_tables __divsf3_facts __divsf3_most
+
+unfoldable __divsf3_stops : List Stop
+__divsf3_stops = [
+  record {
+    at = 0x20040322;
+    known = record {
+      regs = [
+        (2, num 0x20081fd0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (18, srl (at_call 10) (num 31)),
+        (20, srl (at_call 11) (num 31)),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [
+        (0x20081fd4, 4, at_call 21),
+        (0x20081fe8, 4, at_call 8),
+        (0x20081fec, 4, at_call 1),
+        (0x20081fd8, 4, at_call 20),
+        (0x20081fdc, 4, at_call 19),
+        (0x20081fe0, 4, at_call 18),
+        (0x20081fe4, 4, at_call 9),
+        (0x20000000, 4, num 0x40450),
+        (0x20000004, 4, num 0x40476),
+        (0x20000008, 4, num 0x4047c),
+        (0x2000000c, 4, num 0x40476),
+        (0x20000010, 4, num 0x404c2),
+        (0x20000014, 4, num 0x40476),
+        (0x20000018, 4, num 0x4047c),
+        (0x2000001c, 4, num 0x40450),
+        (0x20000020, 4, num 0x40450),
+        (0x20000024, 4, num 0x404c2),
+        (0x20000028, 4, num 0x4047c),
+        (0x2000002c, 4, num 0x4045e),
+        (0x20000030, 4, num 0x4045e),
+        (0x20000034, 4, num 0x4045e),
+        (0x20000038, 4, num 0x404c2) ];
+      facts = [ same (num 0x20081ff0) (at_call 2) ];
+      notes = []; age = 0;
+    };
+    most = time 166 [];
+  },
+  record {
+    at = 0x200403d8;
+    known = record {
+      regs = [
+        (2, num 0x20081fd0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (10, xor_ (srl (at_call 10) (num 31)) (srl (at_call 11) (num 31))),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [
+        (0x20081fd4, 4, at_call 21),
+        (0x20081fe8, 4, at_call 8),
+        (0x20081fec, 4, at_call 1),
+        (0x20081fd8, 4, at_call 20),
+        (0x20081fdc, 4, at_call 19),
+        (0x20081fe0, 4, at_call 18),
+        (0x20081fe4, 4, at_call 9) ];
+      facts = [ same (num 0x20081ff0) (at_call 2) ];
+      notes = []; age = 0;
+    };
+    most = time 98 [];
+  },
+  record {
+    at = 0x20040418;
+    known = record {
+      regs = [
+        (2, num 0x20081fd0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [
+        (0x20081fd4, 4, at_call 21),
+        (0x20081fe8, 4, at_call 8),
+        (0x20081fec, 4, at_call 1),
+        (0x20081fd8, 4, at_call 20),
+        (0x20081fdc, 4, at_call 19),
+        (0x20081fe0, 4, at_call 18),
+        (0x20081fe4, 4, at_call 9) ];
+      facts = [ same (num 0x20081ff0) (at_call 2) ];
+      notes = []; age = 0;
+    };
+    most = time 42 [];
+  } ]
+
+unfoldable __divsf3_calls : List Callee
+__divsf3_calls = []
+
+unfoldable __divsf3_left : List Task
+__divsf3_left = [
+  so [
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (num 24))) (num 0)) (num 0x20000000)),
+  so [
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (num 24))) (num 0)) (num 0x20040000)),
+  so [
+      less (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (num 16))) (num 0)) (num 0x20000000)),
+  so [
+      less (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (num 16))) (num 0)) (num 0x20040000)),
+  so [
+      less (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (sll (sltu (sltu (srl (sll (at_call 10) (num 9)) (num 9)) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20000000)),
+  so [
+      less (srl (sll (at_call 10) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 10) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 10) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 10) (num 9)) (num 9)) (sll (sltu (sltu (srl (sll (at_call 10) (num 9)) (num 9)) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20040000)),
+  so [
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (num 24))) (num 0)) (num 0x20000000)),
+  so [
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (num 24))) (num 0)) (num 0x20040000)),
+  so [
+      less (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (num 16))) (num 0)) (num 0x20000000)),
+  so [
+      less (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x1000000),
+      at_least (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (num 16))) (num 0)) (num 0x20040000)),
+  so [
+      less (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (sll (sltu (sltu (srl (sll (at_call 11) (num 9)) (num 9)) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20000000)),
+  so [
+      less (srl (sll (at_call 11) (num 9)) (num 9)) (num 0x10000),
+      differ (srl (sll (at_call 11) (num 9)) (num 9)) (num 0),
+      same (and_ (srl (at_call 11) (num 23)) (num 255)) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (srl (sll (at_call 11) (num 9)) (num 9)) (sll (sltu (sltu (srl (sll (at_call 11) (num 9)) (num 9)) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20040000)),
+  so [ at_least (num 14) (add (or_ (sll (x 21) (num 2)) (x 14)) (num 0xffffffff)) ]
+    (less (sub (add (sll (add (or_ (sll (x 21) (num 2)) (x 14)) (num 0xffffffff)) (num 2)) (num 0x20000000)) (num 0x20000000)) (num 60)),
+  so [ at_least (num 14) (add (or_ (sll (x 21) (num 2)) (x 14)) (num 0xffffffff)) ]
+    (same (remu (sub (add (sll (add (or_ (sll (x 21) (num 2)) (x 14)) (num 0xffffffff)) (num 2)) (num 0x20000000)) (num 0x20000000)) (num 4)) (num 0)) ]
+
+__divsf3_these :
+    each_once
+        (all_tasks program __divsf3_marks (to_return 0 __divsf3_calls [ (0x20081fd4, 28) ] []) 73 __divsf3_first __divsf3_stops)
+      ≡ __divsf3_left
+unfolding following counting calling short image program patience for_data __divsf3_marks __divsf3_facts __divsf3_most __divsf3_tables
+  __divsf3_first __divsf3_stops __divsf3_calls __divsf3_left
+__divsf3_these = refl
+
+__divsf3_solved : AllSolved __divsf3_left
+unfolding __divsf3_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__divsf3_solved =
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 10, bit_and-le_right (eval ρ (srl (at_call 10) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.noted 11, bit_and-le_right (eval ρ (srl (at_call 11) (num 23))) 255),
+    (λ ρ s h. grind_qf (s.reg 21, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 21, s.reg 14), tt))))))))))))))
+
+__divsf3_returned : AllReturn program patience __divsf3_calls
+unfolding AllReturn __divsf3_calls
+__divsf3_returned = tt
+
+pub __divsf3_returns : Returns program patience __divsf3_callee
+unfolding following for_time image program __divsf3_marks __divsf3_callee __divsf3_first
+__divsf3_returns =
+    returns program __divsf3_marks 0x200402b8 0x1101 [ (2, 0x20081ff0) ] 0 73 [] __divsf3_tables __divsf3_facts __divsf3_most
+      [ (0x20081fd4, 28) ] [] __divsf3_calls __divsf3_stops __divsf3_left refl __divsf3_these __divsf3_solved __divsf3_returned
+
+unfoldable pub __divsf3_given : State → Type 0
+__divsf3_given s = (s.reg 2 ≡ 0x20081ff0) × Tables_at __divsf3_tables s
+
+unfoldable pub __divsf3_cycles : State → ℕ
+__divsf3_cycles s = 258
+
+pub __divsf3_on_time : ReturnsInTime program patience 0x200402b8 __divsf3_given __divsf3_cycles
+unfolding __divsf3_given __divsf3_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __divsf3_callee __divsf3_marks __divsf3_facts __divsf3_most __divsf3_tables
+__divsf3_on_time =
+    on_time program __divsf3_marks 0x200402b8 0x1101 __divsf3_given __divsf3_cycles [ (2, 0x20081ff0) ] [] __divsf3_tables __divsf3_facts
+      __divsf3_most [ (0x20081fd4, 28) ] [] __divsf3_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), g.1, (grind_qf (c.reg 2, c.small 2, g.0), tt), grind_qf (c.reg 2, c.small 2, g.0))
+
+-- __ltsf2: at most 37 cycles.
+unfoldable __ltsf2_marks : Marks
+__ltsf2_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __ltsf2_facts : List Fact
+__ltsf2_facts = []
+
+unfoldable pub __ltsf2_most : Span
+__ltsf2_most = time 35 []
+
+unfoldable pub __ltsf2_callee : Callee
+__ltsf2_callee =
+    callee 0x20040544 0x800737 [] [] [] __ltsf2_facts __ltsf2_most [] []
+
+unfoldable __ltsf2_first : Stop
+__ltsf2_first =
+    called 0x20040544 [] [] [] __ltsf2_facts __ltsf2_most
+
+unfoldable __ltsf2_stops : List Stop
+__ltsf2_stops = [
+  record {
+    at = 0x20040576;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (10, and_ (srl (at_call 11) (num 23)) (num 255)),
+        (11, srl (at_call 11) (num 31)),
+        (12, and_ (num 0x7fffff) (at_call 10)),
+        (13, and_ (srl (at_call 10) (num 23)) (num 255)),
+        (14, and_ (num 0x7fffff) (at_call 11)),
+        (15, srl (at_call 10) (num 31)),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [];
+      notes = []; age = 0;
+    };
+    most = time 20 [];
+  } ]
+
+unfoldable __ltsf2_calls : List Callee
+__ltsf2_calls = []
+
+unfoldable __ltsf2_left : List Task
+__ltsf2_left = []
+
+__ltsf2_these :
+    each_once
+        (all_tasks program __ltsf2_marks (to_return 0 __ltsf2_calls [] []) 18 __ltsf2_first __ltsf2_stops)
+      ≡ __ltsf2_left
+unfolding following counting calling short image program patience for_data __ltsf2_marks __ltsf2_facts __ltsf2_most
+  __ltsf2_first __ltsf2_stops __ltsf2_calls __ltsf2_left
+__ltsf2_these = refl
+
+__ltsf2_solved : AllSolved __ltsf2_left
+unfolding __ltsf2_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__ltsf2_solved =
+    tt
+
+__ltsf2_returned : AllReturn program patience __ltsf2_calls
+unfolding AllReturn __ltsf2_calls
+__ltsf2_returned = tt
+
+pub __ltsf2_returns : Returns program patience __ltsf2_callee
+unfolding following for_time image program __ltsf2_marks __ltsf2_callee __ltsf2_first
+__ltsf2_returns =
+    returns program __ltsf2_marks 0x20040544 0x800737 [] 0 18 [] [] __ltsf2_facts __ltsf2_most
+      [] [] __ltsf2_calls __ltsf2_stops __ltsf2_left refl __ltsf2_these __ltsf2_solved __ltsf2_returned
+
+unfoldable pub __ltsf2_given : State → Type 0
+__ltsf2_given s = Unit
+
+unfoldable pub __ltsf2_cycles : State → ℕ
+__ltsf2_cycles s = 37
+
+pub __ltsf2_on_time : ReturnsInTime program patience 0x20040544 __ltsf2_given __ltsf2_cycles
+unfolding __ltsf2_given __ltsf2_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __ltsf2_callee __ltsf2_marks __ltsf2_facts __ltsf2_most
+__ltsf2_on_time =
+    on_time program __ltsf2_marks 0x20040544 0x800737 __ltsf2_given __ltsf2_cycles [] [] [] __ltsf2_facts
+      __ltsf2_most [] [] __ltsf2_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __eqsf2: at most 30 cycles.
+unfoldable __eqsf2_marks : Marks
+__eqsf2_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __eqsf2_facts : List Fact
+__eqsf2_facts = []
+
+unfoldable pub __eqsf2_most : Span
+__eqsf2_most = time 28 []
+
+unfoldable pub __eqsf2_callee : Callee
+__eqsf2_callee =
+    callee 0x200404f0 0x1755693 [] [] [] __eqsf2_facts __eqsf2_most [] []
+
+unfoldable __eqsf2_first : Stop
+__eqsf2_first =
+    called 0x200404f0 [] [] [] __eqsf2_facts __eqsf2_most
+
+unfoldable __eqsf2_stops : List Stop
+__eqsf2_stops = []
+
+unfoldable __eqsf2_calls : List Callee
+__eqsf2_calls = []
+
+unfoldable __eqsf2_left : List Task
+__eqsf2_left = []
+
+__eqsf2_these :
+    each_once
+        (all_tasks program __eqsf2_marks (to_return 0 __eqsf2_calls [] []) 23 __eqsf2_first __eqsf2_stops)
+      ≡ __eqsf2_left
+unfolding following counting calling short image program patience for_data __eqsf2_marks __eqsf2_facts __eqsf2_most
+  __eqsf2_first __eqsf2_stops __eqsf2_calls __eqsf2_left
+__eqsf2_these = refl
+
+__eqsf2_solved : AllSolved __eqsf2_left
+unfolding __eqsf2_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__eqsf2_solved =
+    tt
+
+__eqsf2_returned : AllReturn program patience __eqsf2_calls
+unfolding AllReturn __eqsf2_calls
+__eqsf2_returned = tt
+
+pub __eqsf2_returns : Returns program patience __eqsf2_callee
+unfolding following for_time image program __eqsf2_marks __eqsf2_callee __eqsf2_first
+__eqsf2_returns =
+    returns program __eqsf2_marks 0x200404f0 0x1755693 [] 0 23 [] [] __eqsf2_facts __eqsf2_most
+      [] [] __eqsf2_calls __eqsf2_stops __eqsf2_left refl __eqsf2_these __eqsf2_solved __eqsf2_returned
+
+unfoldable pub __eqsf2_given : State → Type 0
+__eqsf2_given s = Unit
+
+unfoldable pub __eqsf2_cycles : State → ℕ
+__eqsf2_cycles s = 30
+
+pub __eqsf2_on_time : ReturnsInTime program patience 0x200404f0 __eqsf2_given __eqsf2_cycles
+unfolding __eqsf2_given __eqsf2_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __eqsf2_callee __eqsf2_marks __eqsf2_facts __eqsf2_most
+__eqsf2_on_time =
+    on_time program __eqsf2_marks 0x200404f0 0x1755693 __eqsf2_given __eqsf2_cycles [] [] [] __eqsf2_facts
+      __eqsf2_most [] [] __eqsf2_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __fixsfsi: at most 24 cycles.
+unfoldable __fixsfsi_marks : Marks
+__fixsfsi_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __fixsfsi_facts : List Fact
+__fixsfsi_facts = []
+
+unfoldable pub __fixsfsi_most : Span
+__fixsfsi_most = time 22 []
+
+unfoldable pub __fixsfsi_callee : Callee
+__fixsfsi_callee =
+    callee 0x200405bc 0x800637 [] [] [] __fixsfsi_facts __fixsfsi_most [] []
+
+unfoldable __fixsfsi_first : Stop
+__fixsfsi_first =
+    called 0x200405bc [] [] [] __fixsfsi_facts __fixsfsi_most
+
+unfoldable __fixsfsi_stops : List Stop
+__fixsfsi_stops = []
+
+unfoldable __fixsfsi_calls : List Callee
+__fixsfsi_calls = []
+
+unfoldable __fixsfsi_left : List Task
+__fixsfsi_left = []
+
+__fixsfsi_these :
+    each_once
+        (all_tasks program __fixsfsi_marks (to_return 0 __fixsfsi_calls [] []) 21 __fixsfsi_first __fixsfsi_stops)
+      ≡ __fixsfsi_left
+unfolding following counting calling short image program patience for_data __fixsfsi_marks __fixsfsi_facts __fixsfsi_most
+  __fixsfsi_first __fixsfsi_stops __fixsfsi_calls __fixsfsi_left
+__fixsfsi_these = refl
+
+__fixsfsi_solved : AllSolved __fixsfsi_left
+unfolding __fixsfsi_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__fixsfsi_solved =
+    tt
+
+__fixsfsi_returned : AllReturn program patience __fixsfsi_calls
+unfolding AllReturn __fixsfsi_calls
+__fixsfsi_returned = tt
+
+pub __fixsfsi_returns : Returns program patience __fixsfsi_callee
+unfolding following for_time image program __fixsfsi_marks __fixsfsi_callee __fixsfsi_first
+__fixsfsi_returns =
+    returns program __fixsfsi_marks 0x200405bc 0x800637 [] 0 21 [] [] __fixsfsi_facts __fixsfsi_most
+      [] [] __fixsfsi_calls __fixsfsi_stops __fixsfsi_left refl __fixsfsi_these __fixsfsi_solved __fixsfsi_returned
+
+unfoldable pub __fixsfsi_given : State → Type 0
+__fixsfsi_given s = Unit
+
+unfoldable pub __fixsfsi_cycles : State → ℕ
+__fixsfsi_cycles s = 24
+
+pub __fixsfsi_on_time : ReturnsInTime program patience 0x200405bc __fixsfsi_given __fixsfsi_cycles
+unfolding __fixsfsi_given __fixsfsi_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __fixsfsi_callee __fixsfsi_marks __fixsfsi_facts __fixsfsi_most
+__fixsfsi_on_time =
+    on_time program __fixsfsi_marks 0x200405bc 0x800637 __fixsfsi_given __fixsfsi_cycles [] [] [] __fixsfsi_facts
+      __fixsfsi_most [] [] __fixsfsi_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __fixunssfsi: at most 24 cycles.
+unfoldable __fixunssfsi_marks : Marks
+__fixunssfsi_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __fixunssfsi_facts : List Fact
+__fixunssfsi_facts = []
+
+unfoldable pub __fixunssfsi_most : Span
+__fixunssfsi_most = time 22 []
+
+unfoldable pub __fixunssfsi_callee : Callee
+__fixunssfsi_callee =
+    callee 0x20040618 0x8005b7 [] [] [] __fixunssfsi_facts __fixunssfsi_most [] []
+
+unfoldable __fixunssfsi_first : Stop
+__fixunssfsi_first =
+    called 0x20040618 [] [] [] __fixunssfsi_facts __fixunssfsi_most
+
+unfoldable __fixunssfsi_stops : List Stop
+__fixunssfsi_stops = []
+
+unfoldable __fixunssfsi_calls : List Callee
+__fixunssfsi_calls = []
+
+unfoldable __fixunssfsi_left : List Task
+__fixunssfsi_left = []
+
+__fixunssfsi_these :
+    each_once
+        (all_tasks program __fixunssfsi_marks (to_return 0 __fixunssfsi_calls [] []) 22 __fixunssfsi_first __fixunssfsi_stops)
+      ≡ __fixunssfsi_left
+unfolding following counting calling short image program patience for_data __fixunssfsi_marks __fixunssfsi_facts __fixunssfsi_most
+  __fixunssfsi_first __fixunssfsi_stops __fixunssfsi_calls __fixunssfsi_left
+__fixunssfsi_these = refl
+
+__fixunssfsi_solved : AllSolved __fixunssfsi_left
+unfolding __fixunssfsi_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__fixunssfsi_solved =
+    tt
+
+__fixunssfsi_returned : AllReturn program patience __fixunssfsi_calls
+unfolding AllReturn __fixunssfsi_calls
+__fixunssfsi_returned = tt
+
+pub __fixunssfsi_returns : Returns program patience __fixunssfsi_callee
+unfolding following for_time image program __fixunssfsi_marks __fixunssfsi_callee __fixunssfsi_first
+__fixunssfsi_returns =
+    returns program __fixunssfsi_marks 0x20040618 0x8005b7 [] 0 22 [] [] __fixunssfsi_facts __fixunssfsi_most
+      [] [] __fixunssfsi_calls __fixunssfsi_stops __fixunssfsi_left refl __fixunssfsi_these __fixunssfsi_solved __fixunssfsi_returned
+
+unfoldable pub __fixunssfsi_given : State → Type 0
+__fixunssfsi_given s = Unit
+
+unfoldable pub __fixunssfsi_cycles : State → ℕ
+__fixunssfsi_cycles s = 24
+
+pub __fixunssfsi_on_time : ReturnsInTime program patience 0x20040618 __fixunssfsi_given __fixunssfsi_cycles
+unfolding __fixunssfsi_given __fixunssfsi_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __fixunssfsi_callee __fixunssfsi_marks __fixunssfsi_facts __fixunssfsi_most
+__fixunssfsi_on_time =
+    on_time program __fixunssfsi_marks 0x20040618 0x8005b7 __fixunssfsi_given __fixunssfsi_cycles [] [] [] __fixunssfsi_facts
+      __fixunssfsi_most [] [] __fixunssfsi_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)
+
+-- __floatsisf: at most 81 cycles, with sp = 0x20081ff0 at the call.
+unfoldable __floatsisf_marks : Marks
+__floatsisf_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __floatsisf_facts : List Fact
+__floatsisf_facts = [ same (num 0x20081ff0) (at_call 2) ]
+
+unfoldable pub __floatsisf_most : Span
+__floatsisf_most = time 79 []
+
+unfoldable pub __floatsisf_callee : Callee
+__floatsisf_callee =
+    callee 0x20040670 0x1141 [ (2, 0x20081ff0) ] [] [] __floatsisf_facts __floatsisf_most [ (0x20081fe4, 12) ] []
+
+unfoldable __floatsisf_first : Stop
+__floatsisf_first =
+    called 0x20040670 [ (2, 0x20081ff0) ] [] [] __floatsisf_facts __floatsisf_most
+
+unfoldable __floatsisf_stops : List Stop
+__floatsisf_stops = []
+
+unfoldable __floatsisf_calls : List Callee
+__floatsisf_calls = []
+
+unfoldable __floatsisf_left : List Task
+__floatsisf_left = [
+  so [
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x1000000),
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 24))) (num 0)) (num 0x20000000)),
+  so [
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x1000000),
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 24))) (num 0)) (num 0x20040000)),
+  so [
+      less (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x1000000),
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 16))) (num 0)) (num 0x20000000)),
+  so [
+      less (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x1000000),
+      at_least (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 16))) (num 0)) (num 0x20040000)),
+  so [
+      less (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (sll (sltu (sltu (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20000000)),
+  so [
+      less (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (sll (sltu (sltu (sub (xor_ (sra (at_call 10) (num 31)) (at_call 10)) (sra (at_call 10) (num 31))) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20040000)) ]
+
+__floatsisf_these :
+    each_once
+        (all_tasks program __floatsisf_marks (to_return 0 __floatsisf_calls [ (0x20081fe4, 12) ] []) 71 __floatsisf_first __floatsisf_stops)
+      ≡ __floatsisf_left
+unfolding following counting calling short image program patience for_data __floatsisf_marks __floatsisf_facts __floatsisf_most
+  __floatsisf_first __floatsisf_stops __floatsisf_calls __floatsisf_left
+__floatsisf_these = refl
+
+__floatsisf_solved : AllSolved __floatsisf_left
+unfolding __floatsisf_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__floatsisf_solved =
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10), tt))))))
+
+__floatsisf_returned : AllReturn program patience __floatsisf_calls
+unfolding AllReturn __floatsisf_calls
+__floatsisf_returned = tt
+
+pub __floatsisf_returns : Returns program patience __floatsisf_callee
+unfolding following for_time image program __floatsisf_marks __floatsisf_callee __floatsisf_first
+__floatsisf_returns =
+    returns program __floatsisf_marks 0x20040670 0x1141 [ (2, 0x20081ff0) ] 0 71 [] [] __floatsisf_facts __floatsisf_most
+      [ (0x20081fe4, 12) ] [] __floatsisf_calls __floatsisf_stops __floatsisf_left refl __floatsisf_these __floatsisf_solved __floatsisf_returned
+
+unfoldable pub __floatsisf_given : State → Type 0
+__floatsisf_given s = (s.reg 2 ≡ 0x20081ff0)
+
+unfoldable pub __floatsisf_cycles : State → ℕ
+__floatsisf_cycles s = 81
+
+pub __floatsisf_on_time : ReturnsInTime program patience 0x20040670 __floatsisf_given __floatsisf_cycles
+unfolding __floatsisf_given __floatsisf_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __floatsisf_callee __floatsisf_marks __floatsisf_facts __floatsisf_most
+__floatsisf_on_time =
+    on_time program __floatsisf_marks 0x20040670 0x1141 __floatsisf_given __floatsisf_cycles [ (2, 0x20081ff0) ] [] [] __floatsisf_facts
+      __floatsisf_most [ (0x20081fe4, 12) ] [] __floatsisf_returns (λ s. omega)
+      λ ρ s c g. ((g, tt), tt, (grind_qf (c.reg 2, c.small 2, g), tt), grind_qf (c.reg 2, c.small 2, g))
+
+-- __floatunsisf: at most 72 cycles, with sp = 0x20081ff0 at the call.
+unfoldable __floatunsisf_marks : Marks
+__floatunsisf_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub __floatunsisf_facts : List Fact
+__floatunsisf_facts = [ same (num 0x20081ff0) (at_call 2) ]
+
+unfoldable pub __floatunsisf_most : Span
+__floatunsisf_most = time 70 []
+
+unfoldable pub __floatunsisf_callee : Callee
+__floatunsisf_callee =
+    callee 0x2004072a 0x1141 [ (2, 0x20081ff0) ] [] [] __floatunsisf_facts __floatunsisf_most [ (0x20081fe8, 8) ] []
+
+unfoldable __floatunsisf_first : Stop
+__floatunsisf_first =
+    called 0x2004072a [ (2, 0x20081ff0) ] [] [] __floatunsisf_facts __floatunsisf_most
+
+unfoldable __floatunsisf_stops : List Stop
+__floatunsisf_stops = []
+
+unfoldable __floatunsisf_calls : List Callee
+__floatunsisf_calls = []
+
+unfoldable __floatunsisf_left : List Task
+__floatunsisf_left = [
+  so [
+      at_least (at_call 10) (num 0x1000000),
+      at_least (at_call 10) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (at_call 10) (num 24))) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x1000000),
+      at_least (at_call 10) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (at_call 10) (num 24))) (num 0)) (num 0x20040000)),
+  so [
+      less (at_call 10) (num 0x1000000),
+      at_least (at_call 10) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (at_call 10) (num 16))) (num 0)) (num 0x20000000)),
+  so [
+      less (at_call 10) (num 0x1000000),
+      at_least (at_call 10) (num 0x10000),
+      differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (at_call 10) (num 16))) (num 0)) (num 0x20040000)),
+  so [ less (at_call 10) (num 0x10000), differ (at_call 10) (num 0) ]
+    (at_least (add (add (num 0x2000003c) (srl (at_call 10) (sll (sltu (sltu (at_call 10) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20000000)),
+  so [ less (at_call 10) (num 0x10000), differ (at_call 10) (num 0) ]
+    (less (add (add (num 0x2000003c) (srl (at_call 10) (sll (sltu (sltu (at_call 10) (num 256)) (num 1)) (num 3)))) (num 0)) (num 0x20040000)) ]
+
+__floatunsisf_these :
+    each_once
+        (all_tasks program __floatunsisf_marks (to_return 0 __floatunsisf_calls [ (0x20081fe8, 8) ] []) 63 __floatunsisf_first __floatunsisf_stops)
+      ≡ __floatunsisf_left
+unfolding following counting calling short image program patience for_data __floatunsisf_marks __floatunsisf_facts __floatunsisf_most
+  __floatunsisf_first __floatunsisf_stops __floatunsisf_calls __floatunsisf_left
+__floatunsisf_these = refl
+
+__floatunsisf_solved : AllSolved __floatunsisf_left
+unfolding __floatunsisf_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+__floatunsisf_solved =
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10), tt))))))
+
+__floatunsisf_returned : AllReturn program patience __floatunsisf_calls
+unfolding AllReturn __floatunsisf_calls
+__floatunsisf_returned = tt
+
+pub __floatunsisf_returns : Returns program patience __floatunsisf_callee
+unfolding following for_time image program __floatunsisf_marks __floatunsisf_callee __floatunsisf_first
+__floatunsisf_returns =
+    returns program __floatunsisf_marks 0x2004072a 0x1141 [ (2, 0x20081ff0) ] 0 63 [] [] __floatunsisf_facts __floatunsisf_most
+      [ (0x20081fe8, 8) ] [] __floatunsisf_calls __floatunsisf_stops __floatunsisf_left refl __floatunsisf_these __floatunsisf_solved __floatunsisf_returned
+
+unfoldable pub __floatunsisf_given : State → Type 0
+__floatunsisf_given s = (s.reg 2 ≡ 0x20081ff0)
+
+unfoldable pub __floatunsisf_cycles : State → ℕ
+__floatunsisf_cycles s = 72
+
+pub __floatunsisf_on_time : ReturnsInTime program patience 0x2004072a __floatunsisf_given __floatunsisf_cycles
+unfolding __floatunsisf_given __floatunsisf_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits __floatunsisf_callee __floatunsisf_marks __floatunsisf_facts __floatunsisf_most
+__floatunsisf_on_time =
+    on_time program __floatunsisf_marks 0x2004072a 0x1141 __floatunsisf_given __floatunsisf_cycles [ (2, 0x20081ff0) ] [] [] __floatunsisf_facts
+      __floatunsisf_most [ (0x20081fe8, 8) ] [] __floatunsisf_returns (λ s. omega)
+      λ ρ s c g. ((g, tt), tt, (grind_qf (c.reg 2, c.small 2, g), tt), grind_qf (c.reg 2, c.small 2, g))

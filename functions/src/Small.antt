@@ -1,0 +1,1882 @@
+-- Small: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from native.Bool use leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, add, sub, sll, srl, remu, sh2add, same, differ, less, at_least, time, so, soon,
+    short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x87aa, 0x852e, 0xc463, 0xb7, 0xc533, 0xac7, 0x8082, 0xc991, 0x87aa, 0x95aa,
+  0x4501, 0x8398, 0x785, 0x8d39, 0x9de3, 0xfeb7, 0x8082, 0x4501, 0x8082, 0x87aa, 0x8713, 0xfff5, 0x4501,
+  0xc989, 0x567d, 0x4394, 0x177d, 0x791, 0x9536, 0x1ce3, 0xfec7, 0x8082, 0x8082, 0xc98d, 0x862a, 0x76e9,
+  0x6541, 0x95b2, 0x157d, 0x685, 0x821c, 0x4721, 0x8d3d, 0x7793, 0x15, 0x7b3, 0x40f0, 0x8105, 0x8ff5,
+  0x8fa9, 0x177d, 0xc533, 0x807, 0xf775, 0x605, 0x91e3, 0xfec5, 0x8082, 0x6541, 0x157d, 0x8082, 0xca09,
+  0x962a, 0x819c, 0x505, 0x585, 0xfa3, 0xfef5, 0x1be3, 0xfea6, 0x8082, 0xcd81, 0x87aa, 0xc5b3, 0x20a5,
+  0x4501, 0x4398, 0x791, 0x7533, 0xae5, 0x9ce3, 0xfeb7, 0x8082, 0x4501, 0x8082, 0x4885, 0x313, 0x25,
+  0xf763, 0x2b8, 0x5803, 0x3, 0x879a, 0x8746, 0xd683, 0xffe7, 0x177d, 0x863e, 0x7763, 0xd8, 0x8f94,
+  0x793, 0xffe6, 0xf77d, 0x862a, 0x1023, 0x106, 0x885, 0x309, 0x9de3, 0xfd15, 0x8082, 0x1141, 0xc226,
+  0x84aa, 0x4548, 0xc422, 0x6661, 0x842e, 0x75a1, 0x9522, 0x613, 0x6a06, 0x8593, 0x9605, 0xc606, 0x3711,
+  0x489c, 0x40d8, 0xa803, 0x4, 0x4494, 0xc4c8, 0x733, 0x2e5, 0x7b3, 0x40f4, 0xc880, 0x40b2, 0x4492,
+  0x6605, 0x75fd, 0x167d, 0x585, 0x533, 0x304, 0x4422, 0x141, 0x9fd5, 0x953a, 0x953e, 0x8521, 0xbdc1,
+  0xcd89, 0x4781, 0xa021, 0x785, 0x8963, 0xf5, 0x733, 0xf5, 0x8318, 0x1ae3, 0xfec7, 0x853e, 0x8082,
+  0x557d, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- xor_sum: at most 6 + 5 * a1 cycles.
+-- Given at the call: buffer(a0, a1).
+unfoldable xor_sum_marks : Marks
+xor_sum_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub xor_sum_facts : List Fact
+xor_sum_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+
+unfoldable pub xor_sum_most : Span
+xor_sum_most = time 4 [ (5, at_call 11) ]
+
+unfoldable pub xor_sum_callee : Callee
+xor_sum_callee =
+    callee 0x20040014 0xc991 [] [] [] xor_sum_facts xor_sum_most [] []
+
+unfoldable xor_sum_first : Stop
+xor_sum_first =
+    called 0x20040014 [] [] [] xor_sum_facts xor_sum_most
+
+unfoldable xor_sum_stops : List Stop
+xor_sum_stops = [
+  record {
+    at = 0x2004001c;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (11, add (at_call 10) (at_call 11)),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        at_least (x 15) (at_call 10),
+        at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ];
+      notes = []; age = 0;
+    };
+    most = time 5 [ (5, sub (sub (add (at_call 10) (at_call 11)) (x 15)) (num 1)) ];
+  } ]
+
+unfoldable xor_sum_calls : List Callee
+xor_sum_calls = []
+
+unfoldable xor_sum_left : List Task
+xor_sum_left = [
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (same (add (at_call 11) (at_call 10)) (add (at_call 10) (at_call 11))),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (at_call 10)),
+  soon [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (time 9 [ (5, sub (sub (add (at_call 10) (at_call 11)) (at_call 10)) (num 1)) ]) (time 4 [ (5, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ]
+    (less (add (x 15) (num 0)) (num 0x20040000)),
+  so [
+      differ (add (x 15) (num 1)) (add (at_call 10) (at_call 11)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ]
+    (at_least (add (x 15) (num 1)) (at_call 10)),
+  so [
+      differ (add (x 15) (num 1)) (add (at_call 10) (at_call 11)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ]
+    (at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (add (x 15) (num 1))),
+  soon [
+      differ (add (x 15) (num 1)) (add (at_call 10) (at_call 11)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 15) ]
+    (time 10 [ (5, sub (sub (add (at_call 10) (at_call 11)) (add (x 15) (num 1))) (num 1)) ]) (time 5 [ (5, sub (sub (add (at_call 10) (at_call 11)) (x 15)) (num 1)) ]) ]
+
+xor_sum_these :
+    each_once
+        (all_tasks program xor_sum_marks (to_return 1 xor_sum_calls [] []) 6 xor_sum_first xor_sum_stops)
+      ≡ xor_sum_left
+unfolding following counting calling short image program patience for_data xor_sum_marks xor_sum_facts xor_sum_most
+  xor_sum_first xor_sum_stops xor_sum_calls xor_sum_left
+xor_sum_these = refl
+
+xor_sum_solved : AllSolved xor_sum_left
+unfolding xor_sum_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+xor_sum_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11), tt)))))))))
+
+xor_sum_returned : AllReturn program patience xor_sum_calls
+unfolding AllReturn xor_sum_calls
+xor_sum_returned = tt
+
+pub xor_sum_returns : Returns program patience xor_sum_callee
+unfolding following for_time image program xor_sum_marks xor_sum_callee xor_sum_first
+xor_sum_returns =
+    returns program xor_sum_marks 0x20040014 0xc991 [] 1 6 [] [] xor_sum_facts xor_sum_most
+      [] [] xor_sum_calls xor_sum_stops xor_sum_left refl xor_sum_these xor_sum_solved xor_sum_returned
+
+unfoldable pub xor_sum_given : State → Type 0
+xor_sum_given s = lies_in_memory (s.reg 10) (s.reg 11)
+
+unfoldable pub xor_sum_cycles : State → ℕ
+xor_sum_cycles s = 6 + 5 * s.reg 11
+
+pub xor_sum_on_time : ReturnsInTime program patience 0x20040014 xor_sum_given xor_sum_cycles
+unfolding xor_sum_given xor_sum_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits xor_sum_callee xor_sum_marks xor_sum_facts xor_sum_most
+xor_sum_on_time =
+    on_time program xor_sum_marks 0x20040014 0xc991 xor_sum_given xor_sum_cycles [] [] [] xor_sum_facts
+      xor_sum_most [] [] xor_sum_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), tt))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1))
+
+-- sum_words: at most 7 + 6 * a1 cycles.
+-- Given at the call: buffer(a0, a1, 4).
+unfoldable sum_words_marks : Marks
+sum_words_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub sum_words_facts : List Fact
+sum_words_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+
+unfoldable pub sum_words_most : Span
+sum_words_most = time 5 [ (6, at_call 11) ]
+
+unfoldable pub sum_words_callee : Callee
+sum_words_callee =
+    callee 0x2004002c 0x87aa [] [] [] sum_words_facts sum_words_most [] []
+
+unfoldable sum_words_first : Stop
+sum_words_first =
+    called 0x2004002c [] [] [] sum_words_facts sum_words_most
+
+unfoldable sum_words_stops : List Stop
+sum_words_stops = [
+  record {
+    at = 0x20040038;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (12, num 0xffffffff),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+        at_least (sub (at_call 11) (num 1)) (x 14),
+        at_least (x 15) (at_call 10),
+        same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+        differ (at_call 11) (num 0) ];
+      notes = []; age = 0;
+    };
+    most = time 6 [ (6, x 14) ];
+  } ]
+
+unfoldable sum_words_calls : List Callee
+sum_words_calls = []
+
+unfoldable sum_words_left : List Task
+sum_words_left = [
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (at_least (sub (at_call 11) (num 1)) (add (at_call 11) (num 0xffffffff))),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (same (at_call 10) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (add (at_call 11) (num 0xffffffff)) (num 2))) (num 4))),
+  soon [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (time 11 [ (6, add (at_call 11) (num 0xffffffff)) ]) (time 5 [ (6, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (less (add (x 15) (num 0)) (num 0x2003fffd)),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0xffffffff),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (at_least (sub (at_call 11) (num 1)) (add (x 14) (num 0xffffffff))),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0xffffffff),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (at_least (add (x 15) (num 4)) (at_call 10)),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0xffffffff),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (same (add (x 15) (num 4)) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (add (x 14) (num 0xffffffff)) (num 2))) (num 4))),
+  soon [
+      differ (add (x 14) (num 0xffffffff)) (num 0xffffffff),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 14),
+      at_least (x 15) (at_call 10),
+      same (x 15) (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (sll (x 14) (num 2))) (num 4)),
+      differ (at_call 11) (num 0) ]
+    (time 12 [ (6, add (x 14) (num 0xffffffff)) ]) (time 6 [ (6, x 14) ]) ]
+
+sum_words_these :
+    each_once
+        (all_tasks program sum_words_marks (to_return 1 sum_words_calls [] []) 7 sum_words_first sum_words_stops)
+      ≡ sum_words_left
+unfolding following counting calling short image program patience for_data sum_words_marks sum_words_facts sum_words_most
+  sum_words_first sum_words_stops sum_words_calls sum_words_left
+sum_words_these = refl
+
+sum_words_solved : AllSolved sum_words_left
+unfolding sum_words_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+sum_words_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 14, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 15), tt))))))))))
+
+sum_words_returned : AllReturn program patience sum_words_calls
+unfolding AllReturn sum_words_calls
+sum_words_returned = tt
+
+pub sum_words_returns : Returns program patience sum_words_callee
+unfolding following for_time image program sum_words_marks sum_words_callee sum_words_first
+sum_words_returns =
+    returns program sum_words_marks 0x2004002c 0x87aa [] 1 7 [] [] sum_words_facts sum_words_most
+      [] [] sum_words_calls sum_words_stops sum_words_left refl sum_words_these sum_words_solved sum_words_returned
+
+unfoldable pub sum_words_given : State → Type 0
+sum_words_given s = lies_in_memory (s.reg 10) (4 * s.reg 11)
+
+unfoldable pub sum_words_cycles : State → ℕ
+sum_words_cycles s = 7 + 6 * s.reg 11
+
+pub sum_words_on_time : ReturnsInTime program patience 0x2004002c sum_words_given sum_words_cycles
+unfolding sum_words_given sum_words_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits sum_words_callee sum_words_marks sum_words_facts sum_words_most
+sum_words_on_time =
+    on_time program sum_words_marks 0x2004002c 0x87aa sum_words_given sum_words_cycles [] [] [] sum_words_facts
+      sum_words_most [] [] sum_words_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), tt))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1))
+
+-- crc16: at most 9 + 78 * a1 cycles.
+-- Given at the call: buffer(a0, a1); a1 <= 200.
+unfoldable crc16_marks : Marks
+crc16_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub crc16_facts : List Fact
+crc16_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+  at_least (num 200) (at_call 11) ]
+
+unfoldable pub crc16_most : Span
+crc16_most = time 7 [ (78, at_call 11) ]
+
+unfoldable pub crc16_callee : Callee
+crc16_callee =
+    callee 0x20040048 0xc98d [] [] [] crc16_facts crc16_most [] []
+
+unfoldable crc16_first : Stop
+crc16_first =
+    called 0x20040048 [] [] [] crc16_facts crc16_most
+
+unfoldable crc16_stops : List Stop
+crc16_stops = [
+  record {
+    at = 0x20040056;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (11, add (at_call 10) (at_call 11)),
+        (13, num 0xffffa001),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        at_least (num 200) (at_call 11),
+        at_least (x 12) (at_call 10),
+        at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ];
+      notes = []; age = 0;
+    };
+    most = time 78 [ (78, sub (sub (add (at_call 10) (at_call 11)) (x 12)) (num 1)) ];
+  },
+  record {
+    at = 0x2004005c;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (11, add (at_call 10) (at_call 11)),
+        (13, num 0xffffa001),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        at_least (num 200) (at_call 11),
+        at_least (x 12) (at_call 10),
+        at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ];
+      notes = []; age = 0;
+    };
+    most = time 12 [ (9, sub (x 14) (num 1)), (78, sub (sub (add (at_call 10) (at_call 11)) (x 12)) (num 1)) ];
+  } ]
+
+unfoldable crc16_calls : List Callee
+crc16_calls = []
+
+unfoldable crc16_left : List Task
+crc16_left = [
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11) ]
+    (same (add (at_call 11) (at_call 10)) (add (at_call 10) (at_call 11))),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11) ]
+    (at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (at_call 10)),
+  soon [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11) ]
+    (time 85 [ (78, sub (sub (add (at_call 10) (at_call 11)) (at_call 10)) (num 1)) ]) (time 7 [ (78, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (at_least (add (x 12) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (less (add (x 12) (num 0)) (num 0x20040000)),
+  soon [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (time 21 [ (9, sub (add (x 14) (num 0xffffffff)) (num 1)), (78, sub (sub (add (at_call 10) (at_call 11)) (x 12)) (num 1)) ]) (time 12 [ (9, sub (x 14) (num 1)), (78, sub (sub (add (at_call 10) (at_call 11)) (x 12)) (num 1)) ]),
+  so [
+      differ (add (at_call 10) (at_call 11)) (add (x 12) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (at_least (add (x 12) (num 1)) (at_call 10)),
+  so [
+      differ (add (at_call 10) (at_call 11)) (add (x 12) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (add (x 12) (num 1))),
+  soon [
+      differ (add (at_call 10) (at_call 11)) (add (x 12) (num 1)),
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 200) (at_call 11),
+      at_least (x 12) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 11)) (num 1)) (x 12) ]
+    (time 90 [ (78, sub (sub (add (at_call 10) (at_call 11)) (add (x 12) (num 1))) (num 1)) ]) (time 12 [ (9, sub (x 14) (num 1)), (78, sub (sub (add (at_call 10) (at_call 11)) (x 12)) (num 1)) ]) ]
+
+crc16_these :
+    each_once
+        (all_tasks program crc16_marks (to_return 1 crc16_calls [] []) 12 crc16_first crc16_stops)
+      ≡ crc16_left
+unfolding following counting calling short image program patience for_data crc16_marks crc16_facts crc16_most
+  crc16_first crc16_stops crc16_calls crc16_left
+crc16_these = refl
+
+crc16_solved : AllSolved crc16_left
+unfolding crc16_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+crc16_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 12),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 12, s.reg 14), tt))))))))))
+
+crc16_returned : AllReturn program patience crc16_calls
+unfolding AllReturn crc16_calls
+crc16_returned = tt
+
+pub crc16_returns : Returns program patience crc16_callee
+unfolding following for_time image program crc16_marks crc16_callee crc16_first
+crc16_returns =
+    returns program crc16_marks 0x20040048 0xc98d [] 1 12 [] [] crc16_facts crc16_most
+      [] [] crc16_calls crc16_stops crc16_left refl crc16_these crc16_solved crc16_returned
+
+unfoldable pub crc16_given : State → Type 0
+crc16_given s = lies_in_memory (s.reg 10) (s.reg 11) × (s.reg 11 ≤ 200)
+
+unfoldable pub crc16_cycles : State → ℕ
+crc16_cycles s = 9 + 78 * s.reg 11
+
+pub crc16_on_time : ReturnsInTime program patience 0x20040048 crc16_given crc16_cycles
+unfolding crc16_given crc16_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits crc16_callee crc16_marks crc16_facts crc16_most
+crc16_on_time =
+    on_time program crc16_marks 0x20040048 0xc98d crc16_given crc16_cycles [] [] [] crc16_facts
+      crc16_most [] [] crc16_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), tt)))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1))
+
+-- copy: at most 4 + 6 * a2 cycles.
+-- Given at the call: buffer(a0, a2); buffer(a1, a2).
+unfoldable copy_marks : Marks
+copy_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub copy_facts : List Fact
+copy_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+  at_least (at_call 11) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 11),
+  at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+
+unfoldable pub copy_most : Span
+copy_most = time 2 [ (6, at_call 12) ]
+
+unfoldable pub copy_callee : Callee
+copy_callee =
+    callee 0x20040080 0xca09 [] [] [] copy_facts copy_most [ (0x20000000, 262144) ] []
+
+unfoldable copy_first : Stop
+copy_first =
+    called 0x20040080 [] [] [] copy_facts copy_most
+
+unfoldable copy_stops : List Stop
+copy_stops = [
+  record {
+    at = 0x20040084;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (12, add (at_call 10) (at_call 12)),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+        at_least (at_call 11) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 11),
+        at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+        at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+        at_least (x 10) (at_call 10),
+        at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+        at_least (x 11) (at_call 11),
+        same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+        differ (at_call 12) (num 0) ];
+      notes = []; age = 0;
+    };
+    most = time 6 [ (6, sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)) ];
+  } ]
+
+unfoldable copy_calls : List Callee
+copy_calls = []
+
+unfoldable copy_left : List Task
+copy_left = [
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (same (add (at_call 12) (at_call 10)) (add (at_call 10) (at_call 12))),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (at_call 10)) (num 1))),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (at_call 10)),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (at_least (at_call 11) (at_call 11)),
+  so [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (same (at_call 11) (sub (add (at_call 11) (at_call 10)) (at_call 10))),
+  soon [
+      differ (at_call 12) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12) ]
+    (time 8 [ (6, sub (sub (add (at_call 10) (at_call 12)) (at_call 10)) (num 1)) ]) (time 2 [ (6, at_call 12) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (add (x 11) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (less (add (x 11) (num 0)) (num 0x20040000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (add (add (x 10) (num 1)) (num 0xffffffff)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (less (add (add (x 10) (num 1)) (num 0xffffffff)) (num 0x20040000)),
+  so [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (add (x 10) (num 1))) (num 1))),
+  so [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (add (x 10) (num 1)) (at_call 10)),
+  so [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (add (x 10) (num 1))),
+  so [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (at_least (add (x 11) (num 1)) (at_call 11)),
+  so [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (same (add (x 11) (num 1)) (sub (add (at_call 11) (add (x 10) (num 1))) (at_call 10))),
+  soon [
+      differ (add (at_call 10) (at_call 12)) (add (x 10) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 12),
+      at_least (at_call 11) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 11),
+      at_least (sub (num 0x20040000) (at_call 11)) (at_call 12),
+      at_least (sub (at_call 12) (num 1)) (sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (at_call 12)) (num 1)) (x 10),
+      at_least (x 11) (at_call 11),
+      same (x 11) (sub (add (at_call 11) (x 10)) (at_call 10)),
+      differ (at_call 12) (num 0) ]
+    (time 12 [ (6, sub (sub (add (at_call 10) (at_call 12)) (add (x 10) (num 1))) (num 1)) ]) (time 6 [ (6, sub (sub (add (at_call 10) (at_call 12)) (x 10)) (num 1)) ]) ]
+
+copy_these :
+    each_once
+        (all_tasks program copy_marks (to_return 2 copy_calls [ (0x20000000, 262144) ] []) 7 copy_first copy_stops)
+      ≡ copy_left
+unfolding following counting calling short image program patience for_data copy_marks copy_facts copy_most
+  copy_first copy_stops copy_calls copy_left
+copy_these = refl
+
+copy_solved : AllSolved copy_left
+unfolding copy_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+copy_solved =
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 12, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.noted 11, s.reg 10, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.noted 11, s.reg 10, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.noted 11, s.reg 10, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.noted 11, s.reg 10, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 12, s.reg 10, s.noted 11, s.reg 11), tt)))))))))))))))))
+
+copy_returned : AllReturn program patience copy_calls
+unfolding AllReturn copy_calls
+copy_returned = tt
+
+pub copy_returns : Returns program patience copy_callee
+unfolding following for_time image program copy_marks copy_callee copy_first
+copy_returns =
+    returns program copy_marks 0x20040080 0xca09 [] 2 7 [] [] copy_facts copy_most
+      [ (0x20000000, 262144) ] [] copy_calls copy_stops copy_left refl copy_these copy_solved copy_returned
+
+unfoldable pub copy_given : State → Type 0
+copy_given s = lies_in_memory (s.reg 10) (s.reg 12) × lies_in_memory (s.reg 11) (s.reg 12)
+
+unfoldable pub copy_cycles : State → ℕ
+copy_cycles s = 4 + 6 * s.reg 12
+
+pub copy_on_time : ReturnsInTime program patience 0x20040080 copy_given copy_cycles
+unfolding copy_given copy_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits copy_callee copy_marks copy_facts copy_most
+copy_on_time =
+    on_time program copy_marks 0x20040080 0xca09 copy_given copy_cycles [] [] [] copy_facts
+      copy_most [ (0x20000000, 262144) ] [] copy_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1), tt)))))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, c.reg 12, c.small 12, g.0.0, g.0.1, g.1.0, g.1.1))
+
+-- largest: at most 6 + 5 * a1 cycles.
+-- Given at the call: buffer(a0, a1, 4).
+unfoldable largest_marks : Marks
+largest_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub largest_facts : List Fact
+largest_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+
+unfoldable pub largest_most : Span
+largest_most = time 4 [ (5, at_call 11) ]
+
+unfoldable pub largest_callee : Callee
+largest_callee =
+    callee 0x20040094 0xcd81 [] [] [] largest_facts largest_most [] []
+
+unfoldable largest_first : Stop
+largest_first =
+    called 0x20040094 [] [] [] largest_facts largest_most
+
+unfoldable largest_stops : List Stop
+largest_stops = [
+  record {
+    at = 0x2004009e;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (11, add (at_call 10) (sll (at_call 11) (num 2))),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+        same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+        at_least (x 15) (at_call 10),
+        at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ];
+      notes = []; age = 0;
+    };
+    most = time 5 [ (5, srl (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 2)) ];
+  } ]
+
+unfoldable largest_calls : List Callee
+largest_calls = []
+
+unfoldable largest_left : List Task
+largest_left = [
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (same (sh2add (at_call 11) (at_call 10)) (add (at_call 10) (sll (at_call 11) (num 2)))),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (at_call 10)) (num 4)) (num 4)) (num 0)),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (at_call 10)),
+  soon [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11) ]
+    (time 9 [ (5, srl (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (at_call 10)) (num 4)) (num 2)) ]) (time 4 [ (5, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (less (add (x 15) (num 0)) (num 0x2003fffd)),
+  so [
+      differ (add (x 15) (num 4)) (add (at_call 10) (sll (at_call 11) (num 2))),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (add (x 15) (num 4))) (num 4)) (num 4)) (num 0)),
+  so [
+      differ (add (x 15) (num 4)) (add (at_call 10) (sll (at_call 11) (num 2))),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (at_least (add (x 15) (num 4)) (at_call 10)),
+  so [
+      differ (add (x 15) (num 4)) (add (at_call 10) (sll (at_call 11) (num 2))),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (add (x 15) (num 4))),
+  soon [
+      differ (add (x 15) (num 4)) (add (at_call 10) (sll (at_call 11) (num 2))),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 2)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (x 15) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (at_call 11) (num 2))) (num 4)) (x 15) ]
+    (time 10 [ (5, srl (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (add (x 15) (num 4))) (num 4)) (num 2)) ]) (time 5 [ (5, srl (sub (sub (add (at_call 10) (sll (at_call 11) (num 2))) (x 15)) (num 4)) (num 2)) ]) ]
+
+largest_these :
+    each_once
+        (all_tasks program largest_marks (to_return 1 largest_calls [] []) 6 largest_first largest_stops)
+      ≡ largest_left
+unfolding following counting calling short image program patience for_data largest_marks largest_facts largest_most
+  largest_first largest_stops largest_calls largest_left
+largest_these = refl
+
+largest_solved : AllSolved largest_left
+unfolding largest_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+largest_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.noted 11), tt)))))))))))
+
+largest_returned : AllReturn program patience largest_calls
+unfolding AllReturn largest_calls
+largest_returned = tt
+
+pub largest_returns : Returns program patience largest_callee
+unfolding following for_time image program largest_marks largest_callee largest_first
+largest_returns =
+    returns program largest_marks 0x20040094 0xcd81 [] 1 6 [] [] largest_facts largest_most
+      [] [] largest_calls largest_stops largest_left refl largest_these largest_solved largest_returned
+
+unfoldable pub largest_given : State → Type 0
+largest_given s = lies_in_memory (s.reg 10) (4 * s.reg 11)
+
+unfoldable pub largest_cycles : State → ℕ
+largest_cycles s = 6 + 5 * s.reg 11
+
+pub largest_on_time : ReturnsInTime program patience 0x20040094 largest_given largest_cycles
+unfolding largest_given largest_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits largest_callee largest_marks largest_facts largest_most
+largest_on_time =
+    on_time program largest_marks 0x20040094 0xcd81 largest_given largest_cycles [] [] [] largest_facts
+      largest_most [] [] largest_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), tt))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1))
+
+-- sort: at most 6 + 576 * a1 cycles.
+-- Given at the call: buffer(a0, a1, 2); a1 <= 64.
+unfoldable sort_marks : Marks
+sort_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub sort_facts : List Fact
+sort_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+  at_least (num 64) (at_call 11) ]
+
+unfoldable pub sort_most : Span
+sort_most = time 4 [ (576, at_call 11) ]
+
+unfoldable pub sort_callee : Callee
+sort_callee =
+    callee 0x200400b0 0x4885 [] [] [] sort_facts sort_most [ (0x20000000, 262144) ] []
+
+unfoldable sort_first : Stop
+sort_first =
+    called 0x200400b0 [] [] [] sort_facts sort_most
+
+unfoldable sort_stops : List Stop
+sort_stops = [
+  record {
+    at = 0x200400ba;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9, 10, 11, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+        at_least (num 64) (at_call 11),
+        at_least (sub (at_call 11) (num 1)) (x 17),
+        at_least (x 6) (add (at_call 10) (num 2)),
+        same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+        less (num 1) (at_call 11) ];
+      notes = []; age = 0;
+    };
+    most = time 8 [ (9, x 17), (576, sub (sub (at_call 11) (x 17)) (num 1)) ];
+  },
+  record {
+    at = 0x200400c2;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9, 10, 11, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+        at_least (num 64) (at_call 11),
+        at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+        at_least (x 17) (x 14),
+        same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+        at_least (sub (at_call 11) (num 1)) (x 17),
+        at_least (x 6) (add (at_call 10) (num 2)),
+        same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+        less (num 1) (at_call 11) ];
+      notes = []; age = 0;
+    };
+    most = time 14 [ (9, sub (x 14) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ];
+  } ]
+
+unfoldable sort_calls : List Callee
+sort_calls = []
+
+unfoldable sort_left : List Task
+sort_left = [
+  so [
+      less (num 1) (at_call 11),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (at_least (sub (at_call 11) (num 1)) (num 1)),
+  so [
+      less (num 1) (at_call 11),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (at_least (add (at_call 10) (num 2)) (add (at_call 10) (num 2))),
+  soon [
+      less (num 1) (at_call 11),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (time 20 [ (576, sub (sub (at_call 11) (num 1)) (num 1)) ]) (time 4 [ (576, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (x 6) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (less (add (x 6) (num 0)) (num 0x2003ffff)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (sub (x 17) (num 1)) (sub (x 17) (num 1))),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (x 17) (x 17)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (same (x 6) (sub (add (sll (x 17) (num 1)) (x 6)) (sll (x 17) (num 1)))),
+  soon [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (time 17 [ (9, sub (x 17) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]) (time 8 [ (9, x 17), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (x 15) (num 0xfffffffe)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (less (add (x 15) (num 0xfffffffe)) (num 0x2003ffff)),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (sub (at_call 11) (num 1)) (add (x 17) (num 1))),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (x 6) (num 2)) (add (at_call 10) (num 2))),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (same (add (x 6) (num 2)) (add (at_call 10) (sll (add (x 17) (num 1)) (num 1)))),
+  soon [
+      differ (at_call 11) (add (x 17) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (time 19 [ (9, add (x 17) (num 1)), (576, sub (sub (at_call 11) (add (x 17) (num 1))) (num 1)) ]) (time 14 [ (9, sub (x 14) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (less (add (x 15) (num 0)) (num 0x2003ffff)),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (sub (x 17) (num 1)) (sub (add (x 14) (num 0xffffffff)) (num 1))),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (x 17) (add (x 14) (num 0xffffffff))),
+  so [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (same (add (x 15) (num 0xfffffffe)) (sub (add (sll (add (x 14) (num 0xffffffff)) (num 1)) (x 6)) (sll (x 17) (num 1)))),
+  soon [
+      differ (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (time 23 [ (9, sub (add (x 14) (num 0xffffffff)) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]) (time 14 [ (9, sub (x 14) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]),
+  so [
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (at_call 10) (num 0)) (num 0x20000000)),
+  so [
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (less (add (at_call 10) (num 0)) (num 0x2003ffff)),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (sub (at_call 11) (num 1)) (add (x 17) (num 1))),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (at_least (add (x 6) (num 2)) (add (at_call 10) (num 2))),
+  so [
+      differ (at_call 11) (add (x 17) (num 1)),
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (same (add (x 6) (num 2)) (add (at_call 10) (sll (add (x 17) (num 1)) (num 1)))),
+  soon [
+      differ (at_call 11) (add (x 17) (num 1)),
+      same (add (x 14) (num 0xffffffff)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (srl (sub (num 0x20040000) (at_call 10)) (num 1)) (at_call 11),
+      at_least (num 64) (at_call 11),
+      at_least (sub (x 17) (num 1)) (sub (x 14) (num 1)),
+      at_least (x 17) (x 14),
+      same (x 15) (sub (add (sll (x 14) (num 1)) (x 6)) (sll (x 17) (num 1))),
+      at_least (sub (at_call 11) (num 1)) (x 17),
+      at_least (x 6) (add (at_call 10) (num 2)),
+      same (x 6) (add (at_call 10) (sll (x 17) (num 1))),
+      less (num 1) (at_call 11) ]
+    (time 23 [ (9, add (x 17) (num 1)), (576, sub (sub (at_call 11) (add (x 17) (num 1))) (num 1)) ]) (time 14 [ (9, sub (x 14) (num 1)), (576, sub (sub (at_call 11) (x 17)) (num 1)) ]) ]
+
+sort_these :
+    each_once
+        (all_tasks program sort_marks (to_return 2 sort_calls [ (0x20000000, 262144) ] []) 14 sort_first sort_stops)
+      ≡ sort_left
+unfolding following counting calling short image program patience for_data sort_marks sort_facts sort_most
+  sort_first sort_stops sort_calls sort_left
+sort_these = refl
+
+sort_solved : AllSolved sort_left
+unfolding sort_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+sort_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.noted 10, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.noted 10, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.noted 10, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.noted 10, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 17, s.reg 14, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.reg 14, s.noted 10, s.noted 11, s.reg 17, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.reg 14, s.noted 10, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.reg 14, s.noted 10, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.reg 14, s.noted 10, s.reg 15, s.reg 6),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 17, s.reg 14, s.noted 10, s.reg 15, s.reg 6), tt)))))))))))))))))))))))))))
+
+sort_returned : AllReturn program patience sort_calls
+unfolding AllReturn sort_calls
+sort_returned = tt
+
+pub sort_returns : Returns program patience sort_callee
+unfolding following for_time image program sort_marks sort_callee sort_first
+sort_returns =
+    returns program sort_marks 0x200400b0 0x4885 [] 2 14 [] [] sort_facts sort_most
+      [ (0x20000000, 262144) ] [] sort_calls sort_stops sort_left refl sort_these sort_solved sort_returned
+
+unfoldable pub sort_given : State → Type 0
+sort_given s = lies_in_memory (s.reg 10) (2 * s.reg 11) × (s.reg 11 ≤ 64)
+
+unfoldable pub sort_cycles : State → ℕ
+sort_cycles s = 6 + 576 * s.reg 11
+
+pub sort_on_time : ReturnsInTime program patience 0x200400b0 sort_given sort_cycles
+unfolding sort_given sort_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits sort_callee sort_marks sort_facts sort_most
+sort_on_time =
+    on_time program sort_marks 0x200400b0 0x4885 sort_given sort_cycles [] [] [] sort_facts
+      sort_most [ (0x20000000, 262144) ] [] sort_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), tt)))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1))
+
+-- find_byte: at most 8 + 7 * a1 cycles.
+-- Given at the call: buffer(a0, a1).
+unfoldable find_byte_marks : Marks
+find_byte_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub find_byte_facts : List Fact
+find_byte_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+
+unfoldable pub find_byte_most : Span
+find_byte_most = time 6 [ (7, at_call 11) ]
+
+unfoldable pub find_byte_callee : Callee
+find_byte_callee =
+    callee 0x20040138 0xcd89 [] [] [] find_byte_facts find_byte_most [] []
+
+unfoldable find_byte_first : Stop
+find_byte_first =
+    called 0x20040138 [] [] [] find_byte_facts find_byte_most
+
+unfoldable find_byte_stops : List Stop
+find_byte_stops = [
+  record {
+    at = 0x20040144;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9, 10, 11, 12, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        at_least (sub (at_call 11) (num 1)) (x 15),
+        differ (at_call 11) (num 0) ];
+      notes = []; age = 0;
+    };
+    most = time 9 [ (7, sub (sub (at_call 11) (x 15)) (num 1)) ];
+  } ]
+
+unfoldable find_byte_calls : List Callee
+find_byte_calls = []
+
+unfoldable find_byte_left : List Task
+find_byte_left = [
+  so [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (at_least (sub (at_call 11) (num 1)) (num 0)),
+  soon [
+      differ (at_call 11) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11) ]
+    (time 13 [ (7, sub (sub (at_call 11) (num 0)) (num 1)) ]) (time 6 [ (7, at_call 11) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 15),
+      differ (at_call 11) (num 0) ]
+    (at_least (add (add (at_call 10) (x 15)) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 15),
+      differ (at_call 11) (num 0) ]
+    (less (add (add (at_call 10) (x 15)) (num 0)) (num 0x20040000)),
+  so [
+      differ (at_call 11) (add (x 15) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 15),
+      differ (at_call 11) (num 0) ]
+    (at_least (sub (at_call 11) (num 1)) (add (x 15) (num 1))),
+  soon [
+      differ (at_call 11) (add (x 15) (num 1)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (sub (at_call 11) (num 1)) (x 15),
+      differ (at_call 11) (num 0) ]
+    (time 16 [ (7, sub (sub (at_call 11) (add (x 15) (num 1))) (num 1)) ]) (time 9 [ (7, sub (sub (at_call 11) (x 15)) (num 1)) ]) ]
+
+find_byte_these :
+    each_once
+        (all_tasks program find_byte_marks (to_return 1 find_byte_calls [] []) 8 find_byte_first find_byte_stops)
+      ≡ find_byte_left
+unfolding following counting calling short image program patience for_data find_byte_marks find_byte_facts find_byte_most
+  find_byte_first find_byte_stops find_byte_calls find_byte_left
+find_byte_these = refl
+
+find_byte_solved : AllSolved find_byte_left
+unfolding find_byte_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+find_byte_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 15),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 15, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.reg 15, s.noted 10), tt))))))
+
+find_byte_returned : AllReturn program patience find_byte_calls
+unfolding AllReturn find_byte_calls
+find_byte_returned = tt
+
+pub find_byte_returns : Returns program patience find_byte_callee
+unfolding following for_time image program find_byte_marks find_byte_callee find_byte_first
+find_byte_returns =
+    returns program find_byte_marks 0x20040138 0xcd89 [] 1 8 [] [] find_byte_facts find_byte_most
+      [] [] find_byte_calls find_byte_stops find_byte_left refl find_byte_these find_byte_solved find_byte_returned
+
+unfoldable pub find_byte_given : State → Type 0
+find_byte_given s = lies_in_memory (s.reg 10) (s.reg 11)
+
+unfoldable pub find_byte_cycles : State → ℕ
+find_byte_cycles s = 8 + 7 * s.reg 11
+
+pub find_byte_on_time : ReturnsInTime program patience 0x20040138 find_byte_given find_byte_cycles
+unfolding find_byte_given find_byte_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits find_byte_callee find_byte_marks find_byte_facts find_byte_most
+find_byte_on_time =
+    on_time program find_byte_marks 0x20040138 0xcd89 find_byte_given find_byte_cycles [] [] [] find_byte_facts
+      find_byte_most [] [] find_byte_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1), tt))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0, g.1))
+
+-- pid_step: at most 49 cycles, with sp = 0x20081ff0 at the call.
+-- Given at the call: buffer(a0, 20).
+unfoldable pid_step_marks : Marks
+pid_step_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub pid_step_facts : List Fact
+pid_step_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (num 20),
+  same (num 0x20081ff0) (at_call 2) ]
+
+unfoldable pub pid_step_most : Span
+pid_step_most = time 47 []
+
+unfoldable pub pid_step_callee : Callee
+pid_step_callee =
+    callee 0x200400e6 0x1141 [ (2, 0x20081ff0) ] [] [] pid_step_facts pid_step_most [ (0x20000000, 262144), (0x20081fe4, 12) ] []
+
+unfoldable pid_step_first : Stop
+pid_step_first =
+    called 0x200400e6 [ (2, 0x20081ff0) ] [] [] pid_step_facts pid_step_most
+
+unfoldable pid_step_stops : List Stop
+pid_step_stops = []
+
+unfoldable pid_step_calls : List Callee
+pid_step_calls = []
+
+unfoldable pid_step_left : List Task
+pid_step_left = [
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (at_least (add (at_call 10) (num 4)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (less (add (at_call 10) (num 4)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (at_least (add (at_call 10) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (less (add (at_call 10) (num 0)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (at_least (add (at_call 10) (num 8)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (less (add (at_call 10) (num 8)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (at_least (add (at_call 10) (num 12)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (less (add (at_call 10) (num 12)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (at_least (add (at_call 10) (num 16)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 20) ]
+    (less (add (at_call 10) (num 16)) (num 0x2003fffd)) ]
+
+pid_step_these :
+    each_once
+        (all_tasks program pid_step_marks (to_return 0 pid_step_calls [ (0x20000000, 262144), (0x20081fe4, 12) ] []) 46 pid_step_first pid_step_stops)
+      ≡ pid_step_left
+unfolding following counting calling short image program patience for_data pid_step_marks pid_step_facts pid_step_most
+  pid_step_first pid_step_stops pid_step_calls pid_step_left
+pid_step_these = refl
+
+pid_step_solved : AllSolved pid_step_left
+unfolding pid_step_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+pid_step_solved =
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10), tt))))))))))
+
+pid_step_returned : AllReturn program patience pid_step_calls
+unfolding AllReturn pid_step_calls
+pid_step_returned = tt
+
+pub pid_step_returns : Returns program patience pid_step_callee
+unfolding following for_time image program pid_step_marks pid_step_callee pid_step_first
+pid_step_returns =
+    returns program pid_step_marks 0x200400e6 0x1141 [ (2, 0x20081ff0) ] 0 46 [] [] pid_step_facts pid_step_most
+      [ (0x20000000, 262144), (0x20081fe4, 12) ] [] pid_step_calls pid_step_stops pid_step_left refl pid_step_these pid_step_solved pid_step_returned
+
+unfoldable pub pid_step_given : State → Type 0
+pid_step_given s = (s.reg 2 ≡ 0x20081ff0) × lies_in_memory (s.reg 10) 20
+
+unfoldable pub pid_step_cycles : State → ℕ
+pid_step_cycles s = 49
+
+pub pid_step_on_time : ReturnsInTime program patience 0x200400e6 pid_step_given pid_step_cycles
+unfolding pid_step_given pid_step_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits pid_step_callee pid_step_marks pid_step_facts pid_step_most
+pid_step_on_time =
+    on_time program pid_step_marks 0x200400e6 0x1141 pid_step_given pid_step_cycles [ (2, 0x20081ff0) ] [] [] pid_step_facts
+      pid_step_most [ (0x20000000, 262144), (0x20081fe4, 12) ] [] pid_step_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), tt, (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), tt)))), grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1))

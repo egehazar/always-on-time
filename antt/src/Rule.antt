@@ -1,0 +1,167 @@
+-- The timing rule of the chip, and what it means for a program to be on time.
+-- The rule is proved in `formal/`, from the circuit of the RP2350's RISC-V processor, for every
+-- program and for all time. Here it is the record `Follows`: what the chip does, not something that
+-- this file proves.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from native.List use get_elem?
+from ontime.Instr use
+    accesses, always_jumps, backward, distance, divides, jumps_by_register, loads, may_jump, needs1,
+    needs2, size, supported, wide
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The most cycles from the end of instruction `a` (which jumped, or did not) to the end of the next
+-- one, `b`, which is at address `pc`; to these come the cycles that the bus keeps `a` waiting.
+unfoldable pub cost : ℕ → Bool → ℕ → ℕ → ℕ
+cost a jumped b pc =
+    1
+    + cond (not (eqb (loads a) 0) && (eqb (loads a) (needs1 b) || eqb (loads a) (needs2 b))) 1 0
+    + cond (always_jumps a || may_jump a && (jumped || backward a))
+        (cond (wide b && eqb (pc % 4) 2) 2 1)
+        0
+    + divides b
+
+-- The program in memory: the 16 bits at an address, where they are known.
+abbrev pub Memory : Type 0
+Memory = ℕ → Option ℕ
+
+-- A finished program: its 16-bit pieces, from address `base` upwards.
+unfoldable pub memory_of : ℕ → List ℕ → Memory
+memory_of base image a =
+    cond (leb base a && eqb (a % 2) 0) (get_elem? image ((a - base) / 2)) none
+
+-- The instruction at an address.
+unfoldable pub fetch : Memory → ℕ → Option ℕ
+fetch m pc = elim (m pc) [
+  | none ↦ none
+  | some low ↦ cond (wide low)
+      (elim (m ((pc + 2) % 2 ^ 32)) [ none ↦ none | some high ↦ some (low + high * 2 ^ 16) ])
+      (some low)
+]
+
+-- The address after the instruction `c` at `pc`, and the place that a jump there names.
+unfoldable pub on : ℕ → ℕ → ℕ
+on pc c = (pc + size c) % 2 ^ 32
+
+unfoldable pub names : ℕ → ℕ → ℕ
+names pc c = (pc + distance c) % 2 ^ 32
+
+-- One instruction that the chip has carried out.
+pub record Done : Type 0 where
+  pub pc : ℕ
+  pub code : ℕ
+  -- whether it went to the place that it names, and not on to the next address
+  pub jumped : Bool
+  -- for how many cycles the bus kept it waiting
+  pub waited : ℕ
+  -- the clock cycle in which it finished
+  pub finish : ℕ
+
+-- Where the program goes after an instruction. A jump by a register can lead anywhere.
+unfoldable pub Goes : Done → ℕ → Type 0
+Goes d to =
+    ((d.jumped ≡ false) × (always_jumps d.code ≡ false) × (to ≡ on d.pc d.code))
+    ⊎ ((d.jumped ≡ true)
+        × ((always_jumps d.code || may_jump d.code) ≡ true)
+        × (jumps_by_register d.code ≡ false → to ≡ names d.pc d.code))
+
+-- The instructions `r 1, …, r i` are among those that the rule covers.
+unfoldable pub Covered : (ℕ → Done) → ℕ → Type 0
+Covered r i = (j : ℕ) → j < i → supported (r (suc j)).code ≡ true
+
+-- `r 0, r 1, …, r n` is what the chip carries out, one instruction after the other, without a trap or
+-- an interrupt in between; and `r 0` is not the first one after a trap or a sleep.
+pub record Follows (m : Memory) (r : ℕ → Done) (n : ℕ) : Type 0 where
+  -- It begins with a call, a return or another jump without a condition.
+  pub begins : (supported (r 0).code ≡ true) × (always_jumps (r 0).code ≡ true)
+  -- As long as it meets only instructions that the rule covers, it carries out what is in memory,
+  pub code :
+      (i : ℕ) → i < n → Covered r i → (c : ℕ) → fetch m (r (suc i)).pc ≡ some c
+      → (r (suc i)).code ≡ c
+  -- goes where the instructions say,
+  pub way : (i : ℕ) → i < n → Covered r i → Goes (r i) (r (suc i)).pc
+  -- waits for the bus only at a load or a store,
+  pub waits : (i : ℕ) → i < n → Covered r i → accesses (r i).code ≡ false → (r i).waited ≡ 0
+  -- keeps the timing rule,
+  pub rule :
+      (i : ℕ) → i < n → Covered r (suc i)
+      → (r (suc i)).finish
+          ≤ (r i).finish + cost (r i).code (r i).jumped (r (suc i)).code (r (suc i)).pc + (r i).waited
+  -- and finishes one instruction at a time.
+  pub later : (i : ℕ) → i < n → (r i).finish < (r (suc i)).finish
+
+-- ALWAYS ON TIME. Whenever a call or a jump leads to `entry`, the chip carries out an instruction for
+-- which `goal` holds (say, the return to the caller) at most `limit` cycles later: whatever is in the
+-- registers and in the rest of memory, as long as no trap or interrupt comes in between, and no load
+-- or store at an address `pc` waits for more than `slow pc` cycles.
+unfoldable pub OnTime : Memory → (ℕ → ℕ) → ℕ → (ℕ → ℕ → Bool) → ℕ → Type 0
+OnTime m slow entry goal limit =
+    (r : ℕ → Done) (n : ℕ)
+    → Follows m r n
+    → ((i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+    → (r 1).pc ≡ entry
+    → limit ≤ n
+    → (k : ℕ)
+      × (0 < k)
+      × (k ≤ limit)
+      × (goal (r k).pc (r k).code ≡ true)
+      × ((r k).finish ≤ (r 0).finish + limit)
+
+-- AGAIN AND AGAIN. Once a call or a jump has led to `entry`, then after every single instruction that
+-- the chip carries out from there on, one for which `goal` holds follows at most `limit` cycles later.
+-- A program that never ends keeps this up forever: `n` can be as large as one likes.
+unfoldable pub Forever : Memory → (ℕ → ℕ) → ℕ → (ℕ → ℕ → Bool) → ℕ → Type 0
+Forever m slow entry goal limit =
+    (r : ℕ → Done) (n : ℕ)
+    → Follows m r n
+    → ((i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+    → (r 1).pc ≡ entry
+    → (i : ℕ)
+    → i + limit ≤ n
+    → (k : ℕ)
+      × (i < k)
+      × (k ≤ i + limit)
+      × (goal (r k).pc (r k).code ≡ true)
+      × ((r k).finish ≤ (r i).finish + limit)
+
+-- FROM HERE TO THERE. The same, but only for what comes after an instruction at an address for which
+-- `here` holds (say, the one that reads the sensor), each time the program gets there.
+unfoldable pub Whenever : Memory → (ℕ → ℕ) → ℕ → (ℕ → Bool) → (ℕ → ℕ → Bool) → ℕ → Type 0
+Whenever m slow entry here goal limit =
+    (r : ℕ → Done) (n : ℕ)
+    → Follows m r n
+    → ((i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+    → (r 1).pc ≡ entry
+    → (i : ℕ)
+    → 0 < i
+    → here (r i).pc ≡ true
+    → i + limit ≤ n
+    → (k : ℕ)
+      × (i < k)
+      × (k ≤ i + limit)
+      × (goal (r k).pc (r k).code ≡ true)
+      × ((r k).finish ≤ (r i).finish + limit)
+
+-- IT ALWAYS REACTS IN TIME. Pick any moment `t` after the start, say the one in which the motor
+-- current becomes too high. Then the chip reads the sensor after that moment, and after that reading
+-- it carries out the instruction that sets the pin, all of it at most `limit` cycles after `t`.
+unfoldable pub Reacts : Memory → (ℕ → ℕ) → ℕ → (ℕ → Bool) → (ℕ → Bool) → ℕ → Type 0
+Reacts m slow entry sensor pin limit =
+    (r : ℕ → Done) (n : ℕ)
+    → Follows m r n
+    → ((i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+    → (r 1).pc ≡ entry
+    → (t : ℕ)
+    → (r 0).finish ≤ t
+    → t + limit ≤ (r 0).finish + n
+    → (j k : ℕ)
+      × (j < k)
+      × (k ≤ n)
+      × (t < (r j).finish)
+      × (sensor (r j).pc ≡ true)
+      × (pin (r k).pc ≡ true)
+      × ((r k).finish ≤ t + limit)

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Always on time</title>
+<meta name="description" content="A motor controller that is proved to cut the power within 439 clock cycles, on the RISC-V processor of a Raspberry Pi Pico 2. Its machine code runs in this page: jam the motor and see.">
+<meta property="og:title" content="Always on time">
+<meta property="og:description" content="Jam this motor whenever you like. It’s off within 439 clock cycles, and that’s proved. The program’s real machine code runs in the page.">
+<meta property="og:image" content="https://egehazar.github.io/always-on-time/preview.png">
+<meta property="og:url" content="https://egehazar.github.io/always-on-time/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23ffd21a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23141414'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23cf1020'/%3E%3C/svg%3E">
+<meta name="claude:search" content="An interactive explainer about a motor controller that is proved to cut the power within 439 clock cycles. The program's real machine code runs in the page: jam the motor, watch it react, run a thousand random tries, and see five versions with a small mistake fail. Below it, a table of other C functions with their proved longest times. Yellow and black like an emergency stop, with a timing diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#141414,#f4f1e8);--soft:light-dark(#575757,#b9b5aa);--line:light-dark(#cfcfcf,#444);--red:light-dark(#cf1020,#ff6166);--yellow:#ffd21a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{--pad:max(16px,4vw)}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5.2vw,54px)}
+h2{font-size:clamp(29px,3.8vw,42px);max-width:24ch}
+h3{font-size:24px}
+p{margin:0;max-width:66ch}
+a{color:inherit;text-underline-offset:3px}
+.in{max-width:1180px;margin:0 auto;padding-inline:var(--pad)}
+header{--bg:#ffd21a;--ink:#141414;--soft:#3d3614;--red:#c20d1c;background:var(--yellow);color:var(--ink);padding-top:14px}
+.name{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 24px;margin-bottom:clamp(20px,3.4vw,40px);font-weight:500}
+.name b{font:700 22px/1.4 "Barlow Condensed","Arial Narrow",sans-serif}
+.name a{display:inline-block;padding-block:8px}
+.name a+a{margin-left:22px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px clamp(20px,5vw,72px);align-items:center}
+.top p{margin-top:14px;font-size:18px}
+button{font:600 17px/1.2 Barlow,"Segoe UI",sans-serif;min-height:44px;padding:10px 18px;border:2px solid var(--ink);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){background:var(--ink);color:var(--bg)}
+header button:hover:not(:disabled){color:var(--yellow)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#jam{width:clamp(132px,17vw,190px);aspect-ratio:1;border-radius:50%;border:0;background:radial-gradient(circle at 42% 34%,#f0444a 0,#cf1020 46%,#a40c19 100%);color:#fff;font:700 clamp(25px,3vw,32px)/1 "Barlow Condensed","Arial Narrow",sans-serif;box-shadow:0 0 0 10px #141414,0 14px 0 8px #6d5a08;transition:transform .08s,box-shadow .08s}
+#jam:hover:not(:disabled){color:#fff;background:radial-gradient(circle at 42% 34%,#f8585d 0,#d81726 46%,#ad0f1d 100%)}
+#jam:active:not(:disabled),#jam.down{transform:translateY(8px);box-shadow:0 0 0 10px #141414,0 5px 0 8px #6d5a08}
+#jam:disabled{opacity:1;filter:saturate(.45) brightness(.9)}
+canvas{display:block;width:100%;height:312px;touch-action:pan-y}
+#wrong{height:278px}
+header canvas{margin-top:26px}
+.read{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:space-between;padding-block:14px clamp(22px,3vw,34px)}
+.read .big{font-size:clamp(25px,3vw,34px)}
+.read div{display:flex;flex-wrap:wrap;gap:10px}
+section{padding-block:clamp(40px,6vw,76px)}
+section+section .in{background:linear-gradient(var(--ink) 0 0) top/calc(100% - 2*var(--pad)) 2px no-repeat;padding-top:clamp(28px,4vw,48px)}
+.lead{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px 48px;align-items:start}
+.lead h2+p{margin-top:2px}
+section+section{padding-top:0}
+section p+p{margin-top:12px}
+h2+p{margin-top:16px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:220px;margin-top:30px;border-bottom:2px solid var(--ink);position:relative}
+.bars i{flex:1;background:var(--ink);min-height:0;border-radius:2px 2px 0 0}
+.bars i:hover{background:var(--soft)}
+.bars b{position:absolute;bottom:0;top:0;border-left:3px solid var(--red);padding-left:8px;font-weight:600;line-height:1.25;width:max-content}
+.bars b.slow{border-left:2px dashed var(--ink);top:42%;font-weight:500}
+.bars b.left{border-left:0;border-right:2px dashed var(--ink);padding:0 8px 0 0;transform:translateX(-100%);text-align:right}
+.axis{display:flex;justify-content:space-between;color:var(--soft);font-size:15px;margin-top:6px;gap:12px}
+.do{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:22px}
+.do span{color:var(--soft)}
+.wrongs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:28px;background:var(--ink);border:2px solid var(--ink)}
+.wrongs button{border:0;border-radius:0;background:var(--bg);text-align:left;padding:16px 14px 18px;display:flex;flex-direction:column;gap:8px;font-weight:500;min-height:180px;line-height:1.35}
+.wrongs button:hover:not(:disabled){background:light-dark(#fff6cf,#2b2710);color:var(--ink)}
+.wrongs button[aria-pressed=true]{background:var(--yellow);color:#141414}
+.wrongs .big{font-size:42px;margin-top:auto}
+.wrongs small{font-size:15px;line-height:1.3}
+.wrongs .big small{font:500 15px Barlow,sans-serif;white-space:nowrap}
+#show{margin-top:22px}
+#show p{font-size:19px;font-weight:500}
+#wrong{margin-top:12px}
+ol,ul{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:18px 40px}
+.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+li h3{margin-bottom:6px}
+li p{color:var(--soft)}
+.steps li{display:grid;grid-template-columns:minmax(0,15ch) minmax(0,1fr);gap:4px 28px;border-top:1px solid var(--line);padding-top:16px}
+.steps p{color:var(--ink)}
+.plain{gap:12px 40px}
+.plain li{padding-left:20px;position:relative}
+.plain li::before{content:"";position:absolute;left:0;top:.62em;width:9px;height:9px;background:var(--yellow);box-shadow:0 0 0 1px var(--ink)}
+.fns{width:100%;border-collapse:collapse;margin-top:30px;line-height:1.35}
+.fns th,.fns td{text-align:left;font-weight:500;padding:11px 0;border-top:1px solid var(--line);vertical-align:middle}
+.fns thead th{border-top:0;color:var(--soft);font-size:15px;padding-top:0;vertical-align:bottom}
+.fns tbody th{padding-right:28px}
+.fns small{display:block;font-size:15px;color:var(--soft)}
+.fns td{font-variant-numeric:tabular-nums}
+.fns td:nth-child(2){width:46%;border-right:3px solid var(--red)}
+.fns td:nth-child(2)::after{content:"";display:block;width:var(--p);height:12px;margin-top:5px;background:var(--ink);border-radius:0 3px 3px 0}
+.fns td:last-child,.fns th:last-child{width:9ch;padding-left:12px;font-weight:700}
+.under{margin-top:18px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px}
+details{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+pre{overflow-x:auto;font:14px/1.5 "Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;font-variant-ligatures:none;margin:12px 0 0;padding:16px;background:light-dark(#f4f4f4,#1f1f1f)}
+footer{background:var(--yellow);color:#141414;padding-block:28px 36px}
+footer p{max-width:80ch}
+footer p+p{margin-top:12px}
+@media(max-width:860px){.wrongs{grid-template-columns:minmax(0,1fr)}.wrongs button{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}.wrongs .big{margin:0;font-size:34px;grid-row:1/3;grid-column:2;text-align:right}.four,.two,.lead{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.name{font-size:16px;column-gap:12px;margin-bottom:12px}.name b{font-size:20px}.name a+a{margin-left:14px}.fns tbody th{padding-right:14px}.fns td:nth-child(2){width:34%}.fns td:last-child,.fns th:last-child{width:8ch;padding-left:8px}.top{grid-template-columns:minmax(0,1fr)}#jam{justify-self:center;margin:10px 0 14px}.steps li{grid-template-columns:minmax(0,1fr)}canvas{height:290px}#wrong{height:266px}}
+@media(prefers-reduced-motion:reduce){#jam{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="in name"><b>Always on time</b><span><a href="https://github.com/egehazar/always-on-time">Code and proofs</a><a href="https://www.egehazar.com">Ege Hazar</a></span></div>
+  <div class="in top">
+    <div>
+      <h1>Jam this motor whenever you like. It’s off within 439 clock cycles.</h1>
+      <p>On the chip, that’s less than three millionths of a second. It wasn’t measured, it’s proved: for every input, at every moment, for the finished program on the RISC-V processor of a Raspberry Pi Pico 2. That very program is running below, a million times slower than on the chip.</p>
+    </div>
+    <button id="jam">Jam it</button>
+  </div>
+  <canvas id="live" role="img" aria-label="Timing diagram of the running program: the motor's current, when the program reads it, and whether the motor is on. After a jam, the motor goes off before the proved limit of 439 cycles."></canvas>
+  <div class="in read">
+    <p class="big" id="say" aria-live="polite">The motor is running.</p>
+    <div><button id="reset" disabled>Press reset</button><button id="fail">Break the sensor</button></div>
+  </div>
+</header>
+
+<section><div class="in">
+  <div class="lead">
+    <h2>You can try it all day. Only a proof says that it never takes longer.</h2>
+    <p>Each try jams the motor at a random moment. The bars show how many clock cycles pass until it’s off. However many tries you run, a slower one could still be waiting. The proof goes through every way that the program can take, so none is left. It accepts 439 and refuses 438.</p>
+  </div>
+  <div class="bars" id="bars" role="img" aria-label="How long the motor took to go off, for all random tries so far"></div>
+  <div class="axis"><span>jammed</span><span>clock cycles until the motor is off</span></div>
+  <div class="do"><button id="more">Jam it 1,000 more times</button><span id="count"></span></div>
+</div></section>
+
+<section><div class="in">
+  <div class="lead">
+    <h2>Five small mistakes. Tests can miss them, the proof can’t.</h2>
+    <p>Each of these versions has one instruction changed; in one of them, two have swapped places. All five are as fast as the right program. Your browser has just given each of them 1,000 random tries: jams, a broken sensor, somebody pressing another button. The numbers say in how many tries the motor was on when it had to be off. The proof refuses all five versions. Pick one to see it go wrong.</p>
+  </div>
+  <div class="wrongs" id="wrongs"></div>
+  <div id="show"><p id="why" aria-live="polite"></p><canvas id="wrong" role="img" aria-label="Timing diagram of the try in which the chosen version goes wrong"></canvas></div>
+</div></section>
+
+<section><div class="in">
+  <h2>What is proved about the finished program</h2>
+  <ul class="four">
+    <li><h3>Off in time</h3><p>Pick any moment. If from then on the current is too high, or the sensor reports errors, the motor is off at most 439 clock cycles later.</p></li>
+    <li><h3>It stays off</h3><p>It only starts the motor again after it has read a fine current, a sensor without errors, and the reset button pressed, all of them since it switched the motor off.</p></li>
+    <li><h3>Every setting has its reason</h3><p>Whenever it sets the motor’s pin, on or off, that follows by a fixed rule from new readings of all three, and from whether the motor was running.</p></li>
+    <li><h3>It touches nothing else</h3><p>It only ever writes to the chip’s memory for data, the pins, the sensor’s control register and the serial line. It never changes its own code.</p></li>
+  </ul>
+  <p style="margin-top:24px">This holds from the first instruction on, for as long as the program runs, whatever is in the chip’s registers and memory when it starts. It’s about the 157 instructions that the compiler wrote, not about the source code. And it isn’t about runs that can’t happen: whatever the sensor and the buttons answer, such a run exists and never ends. That’s proved as well.</p>
+  <details><summary>The first promise, exactly as it was proved</summary>
+<pre>OffSoon What bad =
+    (t : ℕ) → (r 0).finish ≤ t → t + 439 &lt; (r 0).finish + n
+    → ((i : ℕ) → 0 &lt; i → i &lt; n → t &lt; (r i).finish
+        → ((m : ℕ) → m &lt; i → t &lt; (r m).finish → Off r x m → ⊥)
+        → What i → bad (got i) ≡ true)
+    → (k : ℕ) × (0 &lt; k) × (k &lt; n) × (t &lt; (r k).finish)
+      × ((r k).finish ≤ t + 439) × Off r x k
+
+OffInTime = OffSoon (Sample r x) too_high × OffSoon (Status r x) (bit 10)</pre>
+  <p style="margin-top:12px">Take any moment t. If every sample that is read after it is too high, until the motor has been switched off, then some instruction k switches it off, and finishes at most 439 cycles after t. The same is true if every status shows an error (bit 10).</p></details>
+</div></section>
+
+<section><div class="in">
+  <h2>How can anybody know that?</h2>
+  <ol class="steps">
+    <li><h3>The chip</h3><p>The designer of this processor, Luke Wren, has published its circuit. From that circuit it’s proved how many clock cycles can pass between one instruction and the next, for every program there could be.</p></li>
+    <li><h3>The time</h3><p>A small checker adds up the cycles along every way through the program. That its “yes” is always right is proved too.</p></li>
+    <li><h3>The rules</h3><p>A second checker follows what is in registers and memory. For this program it leaves six short statements about numbers, and each of them has its proof.</p></li>
+    <li><h3>Who checks it</h3><p>All but the first step is checked by AnTT, the proof language of <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s new programming language. It has two checkers. Both accept everything, and nothing is left as an unproved assumption inside. The first step was proved with circuit tools (Yosys and ABC).</p></li>
+  </ol>
+  <p style="margin-top:22px">What an instruction computes is taken from the RISC-V manual. It was compared with the simulated circuit in about three million steps, with no difference.</p>
+</div></section>
+
+<section><div class="in">
+  <div class="lead">
+    <h2>How long can your own function take?</h2>
+    <p>The motor controller came first. Now a tool does the same for small C functions in general. It finds out by itself how often each loop goes round, names the longest time that the function can take, and writes the proof, which AnTT then checks. So far it has done that for 48 functions, most of them other people’s. Here are eight.</p>
+  </div>
+  <table class="fns">
+    <thead><tr><th scope="col">Function</th><th scope="col">Slowest simulated call</th><th scope="col">Proved limit</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">One step of a motor’s current control<small>with floats, Arm’s CMSIS-DSP</small></th><td style="--p:87.2%">3,579</td><td>4,104</td></tr>
+      <tr><th scope="row">Encrypting one block with AES-128<small>tiny-AES-c</small></th><td style="--p:92.6%">4,853</td><td>5,239</td></tr>
+      <tr><th scope="row">SHA-1, one block of 64 bytes<small>from TACLeBench</small></th><td style="--p:94.6%">2,604</td><td>2,752</td></tr>
+      <tr><th scope="row">The checksum of a network packet, up to 1,500 bytes<small>lwIP</small></th><td style="--p:80.0%">3,033</td><td>3,791</td></tr>
+      <tr><th scope="row">A filter with 16 coefficients over 32 samples<small>with floats, Arm’s CMSIS-DSP</small></th><td style="--p:86.1%">48,668</td><td>56,503</td></tr>
+      <tr><th scope="row">Two filter sections over 32 samples<small>with floats, Arm’s CMSIS-DSP</small></th><td style="--p:88.9%">27,002</td><td>30,388</td></tr>
+      <tr><th scope="row">The cosine transform of JPEG, for one block<small>from TACLeBench</small></th><td style="--p:99.1%">1,357</td><td>1,369</td></tr>
+      <tr><th scope="row">Adding two floats<small>Raspberry Pi’s kit</small></th><td style="--p:88.9%">48</td><td>54</td></tr>
+    </tbody>
+  </table>
+  <p class="under">All in clock cycles. 4,104 of them are 27 millionths of a second. If the time depends on the input, so does the limit:</p>
+<pre>$ sh find.sh functions/small.c 'crc16: buffer(a0, a1); a1 &lt;= 200'
+crc16          at most 9 + 78 * a1 cycles
+               100 calls on the simulated chip: the slowest took 14408 cycles
+AnTT accepts the proof: build/mine/src/Mine.antt</pre>
+  <p class="under">You can <a href="https://github.com/egehazar/always-on-time">get the tool on GitHub</a>, with all 48 functions, their proofs, and everything that it takes to check them on your own computer.</p>
+</div></section>
+
+<section><div class="in two">
+  <div>
+    <h2>What it takes for granted</h2>
+    <ul class="plain">
+      <li>The real chip was made from the published circuit.</li>
+      <li>Code and data are in different banks of the chip’s own memory, and nothing else uses these banks meanwhile. Then memory never makes the processor wait.</li>
+      <li>Every time it’s asked, the sensor keeps the processor waiting for 64 cycles at most, and any other device for 8. The chip’s manual doesn’t promise that, so it has to be measured on a board. If nothing ever made it wait, the limit would be 103.</li>
+      <li>The clock starts when the sensor’s register shows too much. The conversion before that takes the sensor about 2 millionths of a second.</li>
+      <li>No interrupt comes in between, and the chip’s second core leaves the pin, the sensor and the serial port alone.</li>
+      <li>Clocks, sensor and pins were set up before.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>What’s still missing</h2>
+    <ul class="plain">
+      <li>A run on a real board. So far it has only run on the simulated circuit.</li>
+      <li>Functions that call themselves, calls through a pointer, and large programs. The tool gives no answer to those.</li>
+      <li>Interrupts, and code that runs from flash memory, as Raspberry Pi’s kit normally builds it.</li>
+      <li>A program written in Rattle itself. Everything here is C, compiled by GCC.</li>
+    </ul>
+  </div>
+</div></section>
+
+<footer><div class="in"><p>Made by <a href="https://www.egehazar.com">Ege Hazar</a> with Claude, Anthropic’s AI. <a href="https://github.com/egehazar/always-on-time">All of it is on GitHub.</a></p><p>The controller’s rules follow the overcurrent monitor in <a href="https://github.com/embedder-dev/rattled">Embedder’s Rattle demo</a>, rewritten in C. The processor is <a href="https://github.com/Wren6991/Hazard3">Hazard3</a>. In this page, each instruction takes as long as the proved rule allows; the circuit itself is now and then a cycle or two faster. Sensor, pins and serial line make it wait for a random time, up to what the proof allows.</p></div></footer>
+
+<script src="program.js"></script>
+<script src="chip.js"></script>
+<script src="world.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), LIMIT_CYCLES = 439, NORMAL = 3, JAMMED = 12;
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let colours = {};                                      // of each canvas, asked for once
+
+// The timing diagram: the current, what the program does, the motor, and the time that it has.
+function draw(cv, s, from, to, now) {
+  const W = cv.clientWidth, H = cv.clientHeight, d = devicePixelRatio || 1, g = cv.getContext("2d");
+  if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
+  const [ink, RED, paper] = colours[cv.id] ??= ["--ink", "--red", "--bg"].map(v => {
+    const e = cv.parentNode.appendChild(document.createElement("i")); e.style.color = `var(${v})`; const c = getComputedStyle(e).color; e.remove(); return c; });
+  const x = t => (t - from) / (to - from) * W, top = 30, foot = H - (s.showLimit === false ? 124 : 156), y = a => foot - a / 12.6 * (foot - top), clip = t => Math.max(-20, Math.min(W + 20, x(t)));
+  const font = (w, n) => g.font = `${w} ${n}px Barlow, "Segoe UI", sans-serif`;
+  const label = (text, px, py, color = ink, w = 500, align = "left") => {
+    font(w, 15); const wide = g.measureText(text).width; let a = align === "center" ? px - wide / 2 : align === "right" ? px - wide : px;
+    a = Math.max(8, Math.min(W - wide - 8, a)); g.fillStyle = color; g.fillText(text, a, py); return a + wide; };
+  const end = Math.min(to, now ?? to);
+
+  // the current
+  const amps = t => Math.abs(s.counts(t, true) - ZERO) * AMPS;
+  g.beginPath(); g.moveTo(clip(from), y(0));
+  for (let t = Math.floor(from); t <= end; t++) g.lineTo(x(t), y(Math.min(amps(t), 12.3)));
+  g.lineTo(x(end), y(0)); g.closePath(); g.save(); g.clip();
+  g.globalAlpha = .13; g.fillStyle = ink; g.fillRect(0, 0, W, H); g.globalAlpha = 1; g.fillStyle = RED; g.fillRect(0, 0, W, y(9)); g.restore();
+  g.strokeStyle = ink; g.lineWidth = 2.5; g.lineJoin = "round"; g.beginPath();
+  for (let t = Math.floor(from); t <= end; t++) g.lineTo(x(t), y(Math.min(amps(t), 12.3)));
+  g.stroke();
+  g.setLineDash([6, 5]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, y(9)); g.lineTo(W, y(9)); g.stroke(); g.setLineDash([]);
+  label("above 9 A is too much", W - 12, y(9) - 8, ink, 500, "right"); label("current", 12, y(0) - 8);
+  if (s.kind === "current" && s.high) label(`${(Math.abs(s.high) * AMPS).toFixed(3)} A`, x(s.jam) + 10, y(Math.abs(s.high) * AMPS) - 8, RED, 700);
+
+  // what the program does
+  const row = foot + 34, motor = foot + 58, thick = 34;
+  // its key: on the right, where nothing has happened yet; on a small screen below; in a finished picture on the left, alone
+  font(500, 15); const k = "reads the current", kw = g.measureText(k).width, below = W < 700 && s.showLimit !== false, free = now !== undefined && W >= 860;
+  const alone = below || free ? -Infinity : kw + 42;
+  for (const e of s.log) {
+    if (e.t < from - 30 || e.t > end || x(e.t) < alone) continue;
+    if (e.what === "sample") {
+      const hot = tooHigh(e.v) || s.fails?.(e.t);
+      g.fillStyle = hot ? RED : ink; g.beginPath(); g.arc(x(e.t), row, 5.5, 0, 7); g.fill();
+    } else if (e.what === "pin") { g.fillStyle = ink; g.fillRect(x(e.t) - 1.5, row - 9, 3, motor - row + 9); }
+  }
+  // the motor
+  let on = false, since = -1e9; const spans = [];
+  for (const e of s.log) if (e.what === "pin" && e.t <= end && e.on !== on) { spans.push([since, e.t, on]); on = e.on; since = e.t; }
+  spans.push([since, end, on]);
+  for (const [a, b, o] of spans) {
+    if (b < from) continue; const l = clip(a), r = clip(b);
+    if (o) { g.fillStyle = ink; g.fillRect(l, motor, r - l, thick); }
+    else { g.strokeStyle = ink; g.lineWidth = 2; g.strokeRect(l, motor + 1, r - l, thick - 2); }
+    font(600, 16); const word = o ? "motor on" : "motor off", wide = g.measureText(word).width;
+    if (r - Math.max(l, 0) > wide + 24) { g.fillStyle = o ? paper : ink; g.fillText(word, Math.max(l, 0) + 12, motor + 23); }
+  }
+  // the time that it has
+  const line = motor + thick + 26;
+  if (s.jam !== null && s.kind !== "button" && s.showLimit !== false && x(s.jam) < W && x(s.jam + LIMIT_CYCLES) > -120) {
+    const a = x(s.jam), b = x(s.jam + LIMIT_CYCLES);
+    g.strokeStyle = RED; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a, top - 12); g.lineTo(a, line + 8); g.stroke();
+    g.strokeStyle = ink; g.lineWidth = 2; g.beginPath(); g.moveTo(a, line); g.lineTo(b, line); g.moveTo(b, line - 8); g.lineTo(b, line + 8); g.stroke();
+    const stop = Math.min(s.off ?? end, end); g.fillStyle = RED; g.fillRect(clip(s.jam), line - 5, Math.max(0, clip(stop) - clip(s.jam)), 10);
+    if (s.off !== null && s.off <= end) label(`off after ${s.off - s.jam}`, (a + x(s.off)) / 2, line + 25, RED, 700, "center");
+    label(`${LIMIT_CYCLES} allowed`, b - 8, line - 9, ink, 600, "right");
+    label(s.kind === "sensor" ? "the sensor breaks" : "jammed", a + 8, top - 4, RED, 700);
+  }
+  if (s.mark && s.kind !== "current") {
+    const a = x(s.jam); g.strokeStyle = RED; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a, top - 12); g.lineTo(a, row + 12); g.stroke();
+    label(s.kind === "sensor" ? "the sensor breaks" : "another button is pressed", a + 8, top - 1, RED, 700);
+  }
+  if (s.mark) {
+    const a = x(s.mark.t); g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(a, row - 14); g.lineTo(a, motor + thick + 6); g.stroke();
+    label(s.mark.text, a, motor + thick + 24, RED, 700, "center");
+  }
+  if (now !== undefined && now < to) { g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); g.moveTo(x(now), top - 12); g.lineTo(x(now), motor + thick); g.stroke(); }
+  const kx = below || free ? W - kw - 29 : 12, ky = below ? motor + thick + 51 : row + 5; font(500, 15);
+  g.fillStyle = ink; g.beginPath(); g.arc(kx + 5, ky - 5, 5, 0, 7); g.fill(); g.fillText(k, kx + 17, ky);
+}
+
+// The live run.
+const live = { log: null, jam: null, off: null, kind: "current" }, speed = 150;
+let now = 0, level = [[-1e9, NORMAL, NORMAL]], broken = Infinity, held = true, seen = 0, running = false, touched = false;
+live.counts = (t, smooth) => {
+  let i = level.length - 1; while (i && level[i][0] > t) i--;
+  const [t0, a, was] = level[i], f = Math.min(1, (t - t0) / (a > was ? 1 : 36)), v = was + (a - was) * f;
+  return ZERO + Math.round((v + (v > 1 ? .18 * Math.sin(t / 27) + .1 * Math.sin(t / 11) : 0)) / AMPS);
+};
+live.fails = t => t >= broken;
+live.buttons = () => held ? 4 : 0;
+live.cleared = () => { if (held) broken = Infinity; };
+const around = world(live), brain = chip("right", around); live.log = around.log;
+function advance(to) {
+  while (brain.finish < to) {
+    brain.step();
+    for (; seen < live.log.length; seen++) {
+      const e = live.log[seen]; if (e.what !== "pin" || e.on === running) continue;
+      running = e.on;
+      if (running) { held = false; live.jam = null; live.off = null; level.push([e.t, NORMAL, 0]); tell("The motor is running."); }
+      else { live.off = e.t; level.push([e.t, 0, level[level.length - 1][1]]); const n = live.off - live.jam;
+        tell(`Off after ${n} clock cycles: ${(n / 150).toFixed(2)} millionths of a second.`); }
+      $("jam").disabled = $("fail").disabled = !running; $("reset").disabled = running;
+    }
+  }
+  if (live.log.length > 900) { live.log.splice(0, 400); seen -= 400; level = level.slice(-6); }
+}
+const tell = text => { if (now > 0) $("say").textContent = text; };
+let from = null;                                       // the left edge; after a jam it stays, so that all of it can be seen
+function paint(jump) {
+  const w = Math.max(610, Math.min(1260, $("live").clientWidth / 1.1)), goal = Math.min(now - w * .62, live.jam === null ? Infinity : live.jam - w * .2);
+  from = from === null || jump ? goal : from + (goal - from) * (Math.abs(goal - from) < 2 ? 1 : .14);
+  draw($("live"), live, from, from + w, now);
+}
+function happen(kind) {
+  if (!running || live.jam !== null) return; touched = true;
+  live.kind = kind; live.jam = Math.ceil(Math.max(now, brain.finish)) + 6; live.off = null;
+  if (kind === "current") { level.push([live.jam, JAMMED, NORMAL]); tell("Jammed. The current is too high."); }
+  else { broken = live.jam; tell("The sensor is broken."); }
+  $("jam").disabled = $("fail").disabled = true;
+  if (calm) { now = live.jam + LIMIT_CYCLES + 15; advance(now); paint(true); }
+}
+$("jam").onclick = () => happen("current");
+$("fail").onclick = () => happen("sensor");
+$("reset").onclick = () => { held = true; $("reset").disabled = true; if (calm) { now += 1200; advance(now); paint(true); } };
+advance(2100); now = 2080;
+let last = 0;
+function frame(t) {
+  const dt = Math.min(60, t - last); last = t;
+  const over = live.off !== null && now > live.jam + LIMIT_CYCLES + 15 && !held;            // it stands still until somebody presses reset
+  if (!over) { now += dt * speed / 1000; advance(now); }
+  paint();
+  if (!touched && now > 2280) happen("current");
+  requestAnimationFrame(frame);
+}
+if (calm) { happen("current"); } else requestAnimationFrame(t => { last = t; frame(t); });
+
+// A thousand tries.
+const PER_BAR = 7, found = new Array(64).fill(0); let tries = 0, slowest = 0;
+function thousand(n = 1000) {
+  for (let i = 0; i < n; i++) { const s = attempt("right", "current"), c = s.off - s.jam; found[c / PER_BAR | 0]++; tries++; slowest = Math.max(slowest, c); }
+  const most = Math.max(...found), at = c => (c + 1) / PER_BAR / found.length * 100;
+  $("bars").innerHTML = found.map((k, i) => `<i style="height:${k / most * 100}%" title="${PER_BAR * i} to ${PER_BAR * i + PER_BAR - 1} cycles: ${k} times"></i>`).join("")
+    + `<b class="slow${slowest > 340 ? " left" : ""}" style="left:${at(slowest)}%">slowest<br>so far: ${slowest}</b><b style="left:${at(LIMIT_CYCLES)}%;transform:translateX(-100%);border-left:0;border-right:3px solid var(--red);padding:0 8px 0 0;text-align:right">${LIMIT_CYCLES}<br>proved</b>`;
+  $("count").textContent = `${tries.toLocaleString("en")} tries so far. The slowest took ${slowest} cycles.`;
+}
+$("more").onclick = () => { $("more").disabled = true; setTimeout(() => { thousand(); $("more").disabled = false; }, 20); };
+thousand();
+
+// Five versions with a mistake.
+const WRONG = [
+  ["late", "Trips one step late", "It lets 1,501 steps of current pass and trips at 1,502.", s => `The current is ${((LIMIT) * AMPS).toFixed(3)} A, exactly one step over the limit. The program lets it pass and leaves the motor on.`, "still on"],
+  ["deaf", "Ignores the sensor’s error", "It doesn’t look at the error in one of its two loops.", () => "The sensor breaks and reports an error. The program is in the loop that doesn’t look, so it leaves the motor on.", "still on"],
+  ["button", "Takes the wrong button", "One of its two loops listens to another button.", () => "The motor was off, and nobody pressed reset. Somebody presses another button, and the program starts the motor.", "starts"],
+  ["order", "Asks in the wrong order", "It asks for errors first and reads the current after that.", () => "The sensor breaks right after the program has asked it for errors. The current that it reads then is worthless, but it doesn’t notice and leaves the motor on.", "still on"],
+  ["forgets", "Forgets why it’s off", "When it switches off, it notes “running”.", () => "The program has switched the motor off, as it should. One round later the current is fine again, and it starts the motor by itself. Nobody pressed reset.", "starts"]];
+const results = {};
+$("wrongs").innerHTML = WRONG.map(([k, name, what]) => `<button id="w-${k}" aria-pressed="false"><h3>${name}</h3><small>${what}</small><span class="big" id="n-${k}">…</span></button>`).join("");
+function show(k) {
+  const w = WRONG.find(w => w[0] === k), r = results[k]; if (!r?.first) return;
+  for (const [j] of WRONG) $("w-" + j).setAttribute("aria-pressed", j === k);
+  $("why").textContent = w[3](r.first) + (r.rare ? ` It took ${r.rare.toLocaleString("en")} tries to find this one.` : "");
+  r.first.mark = { t: r.first.bad, text: w[4] }; r.first.showLimit = false; current = k; paintWrong();
+}
+let current = null;
+function paintWrong() {
+  if (!current) return; const s = results[current].first, w = Math.max(450, Math.min(1100, $("wrong").clientWidth / 1.2));
+  draw($("wrong"), s, s.bad - w * .72, s.bad + w * .28);
+}
+async function judge() {
+  for (const [k] of WRONG) {
+    const r = results[k] = { n: 0, first: null, rare: 0 };
+    for (let i = 0; i < 1000; i++) { const s = attempt(k); if (s.bad !== null) { r.n++; r.first ??= s; } if (i % 200 === 199) await new Promise(f => setTimeout(f)); }
+    for (let i = 1001; !r.first; i++) { const s = attempt(k); if (s.bad !== null) { r.first = s; r.rare = i; } if (i % 200 === 0) await new Promise(f => setTimeout(f)); }
+    $("n-" + k).innerHTML = `${r.n} <small>of 1,000</small>`; if (k === "late") show("late");
+  }
+}
+for (const [k] of WRONG) $("w-" + k).onclick = () => show(k);
+judge();
+const again = () => { colours = {}; paint(true); paintWrong(); };
+const ro = new ResizeObserver(again); ro.observe($("live")); ro.observe($("wrong"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", again);
+const mo = new MutationObserver(again); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+document.fonts?.ready.then(again);
+}
+</script>
+</body>
+</html>

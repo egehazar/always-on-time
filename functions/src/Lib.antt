@@ -1,0 +1,27 @@
+-- The longest time of each function in functions/list.txt, proved. Written by functions/find_all.py.
+pub mod MotorControl
+pub mod Aes
+pub mod Sha1
+pub mod Checksum
+pub mod Crc32
+pub mod Filters
+pub mod Floats
+pub mod Small
+pub mod State
+pub mod Fast
+pub mod TacleBinarysearch
+pub mod TacleBsort
+pub mod TacleComplexUpdates
+pub mod TacleCountnegative
+pub mod TacleDeg2rad
+pub mod TacleFac
+pub mod TacleFilterbank
+pub mod TacleFir2dim
+pub mod TacleIir
+pub mod TacleIsqrt
+pub mod TacleJfdctint
+pub mod TacleLms
+pub mod TacleLudcmp
+pub mod TacleMatrix1
+pub mod TacleRad2deg
+pub mod TacleSt

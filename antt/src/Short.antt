@@ -1,0 +1,207 @@
+-- Short names for values and facts, so that one can read what the finder writes. `x 15` is what is in the
+-- register x15 at a stop, `at_call 10` what was in x10 when the function was called.
+from Prim.Native.Nat use ℕ
+from ontime.Meaning use Fun, Test
+from ontime.Symbolic use Duty, Fact, Name, Val
+from ontime.Timed use Span, Task
+from std.Bool use false, true
+from std.List use List
+
+unfoldable pub num : ℕ → Val
+num k = Val.num k
+
+unfoldable pub x : ℕ → Val
+x k = Val.the (Name.register k)
+
+unfoldable pub at_call : ℕ → Val
+at_call k = Val.the (Name.noted k)
+
+-- what the k-th instruction since the stop loads,
+unfoldable pub loaded : ℕ → Val
+loaded k = Val.the (Name.loaded k)
+
+-- and what is in the `n` bytes from address `a` on before the k-th instruction since the stop.
+unfoldable pub ram : (n k a : ℕ) → Val
+ram n k a = Val.the (Name.held n k a)
+
+unfoldable pub add : Val → Val → Val
+add u v = Val.app Fun.add u v
+
+unfoldable pub sub : Val → Val → Val
+sub u v = Val.app Fun.sub u v
+
+unfoldable pub and_ : Val → Val → Val
+and_ u v = Val.app Fun.and_ u v
+
+unfoldable pub or_ : Val → Val → Val
+or_ u v = Val.app Fun.or_ u v
+
+unfoldable pub xor_ : Val → Val → Val
+xor_ u v = Val.app Fun.xor_ u v
+
+unfoldable pub andn : Val → Val → Val
+andn u v = Val.app Fun.andn u v
+
+unfoldable pub orn : Val → Val → Val
+orn u v = Val.app Fun.orn u v
+
+unfoldable pub xnor : Val → Val → Val
+xnor u v = Val.app Fun.xnor u v
+
+unfoldable pub sll : Val → Val → Val
+sll u v = Val.app Fun.sll u v
+
+unfoldable pub srl : Val → Val → Val
+srl u v = Val.app Fun.srl u v
+
+unfoldable pub sra : Val → Val → Val
+sra u v = Val.app Fun.sra u v
+
+unfoldable pub slt : Val → Val → Val
+slt u v = Val.app Fun.slt u v
+
+unfoldable pub sltu : Val → Val → Val
+sltu u v = Val.app Fun.sltu u v
+
+unfoldable pub mul : Val → Val → Val
+mul u v = Val.app Fun.mul u v
+
+unfoldable pub mulhu : Val → Val → Val
+mulhu u v = Val.app Fun.mulhu u v
+
+unfoldable pub divu : Val → Val → Val
+divu u v = Val.app Fun.divu u v
+
+unfoldable pub remu : Val → Val → Val
+remu u v = Val.app Fun.remu u v
+
+unfoldable pub minu : Val → Val → Val
+minu u v = Val.app Fun.minu u v
+
+unfoldable pub maxu : Val → Val → Val
+maxu u v = Val.app Fun.maxu u v
+
+unfoldable pub min_ : Val → Val → Val
+min_ u v = Val.app Fun.min_ u v
+
+unfoldable pub max_ : Val → Val → Val
+max_ u v = Val.app Fun.max_ u v
+
+unfoldable pub sh1add : Val → Val → Val
+sh1add u v = Val.app Fun.sh1add u v
+
+unfoldable pub sh2add : Val → Val → Val
+sh2add u v = Val.app Fun.sh2add u v
+
+unfoldable pub sh3add : Val → Val → Val
+sh3add u v = Val.app Fun.sh3add u v
+
+unfoldable pub bset : Val → Val → Val
+bset u v = Val.app Fun.bset u v
+
+unfoldable pub bclr : Val → Val → Val
+bclr u v = Val.app Fun.bclr u v
+
+unfoldable pub binv : Val → Val → Val
+binv u v = Val.app Fun.binv u v
+
+unfoldable pub bext : Val → Val → Val
+bext u v = Val.app Fun.bext u v
+
+unfoldable pub rol : Val → Val → Val
+rol u v = Val.app Fun.rol u v
+
+unfoldable pub ror : Val → Val → Val
+ror u v = Val.app Fun.ror u v
+
+unfoldable pub sext_b : Val → Val → Val
+sext_b u v = Val.app Fun.sext_b u v
+
+unfoldable pub sext_h : Val → Val → Val
+sext_h u v = Val.app Fun.sext_h u v
+
+unfoldable pub zext_b : Val → Val → Val
+zext_b u v = Val.app Fun.zext_b u v
+
+unfoldable pub zext_h : Val → Val → Val
+zext_h u v = Val.app Fun.zext_h u v
+
+unfoldable pub mulh : Val → Val → Val
+mulh u v = Val.app Fun.mulh u v
+
+unfoldable pub mulhsu : Val → Val → Val
+mulhsu u v = Val.app Fun.mulhsu u v
+
+unfoldable pub div_ : Val → Val → Val
+div_ u v = Val.app Fun.div_ u v
+
+unfoldable pub rem_ : Val → Val → Val
+rem_ u v = Val.app Fun.rem_ u v
+
+unfoldable pub clz : Val → Val → Val
+clz u v = Val.app Fun.clz u v
+
+unfoldable pub ctz : Val → Val → Val
+ctz u v = Val.app Fun.ctz u v
+
+unfoldable pub cpop : Val → Val → Val
+cpop u v = Val.app Fun.cpop u v
+
+unfoldable pub rev8 : Val → Val → Val
+rev8 u v = Val.app Fun.rev8 u v
+
+unfoldable pub orc_b : Val → Val → Val
+orc_b u v = Val.app Fun.orc_b u v
+
+unfoldable pub some_bits : Val → Val → Val
+some_bits u v = Val.app Fun.some_bits u v
+
+unfoldable pub pack : Val → Val → Val
+pack u v = Val.app Fun.pack u v
+
+unfoldable pub packh : Val → Val → Val
+packh u v = Val.app Fun.packh u v
+
+-- The first value if u and v are equal, or else the second; the same for "smaller", with and without a sign.
+unfoldable pub if_equal : Val → Val → Val → Val → Val
+if_equal u v p q = Val.pick Test.eq u v p q
+
+unfoldable pub if_less : Val → Val → Val → Val → Val
+if_less u v p q = Val.pick Test.ltu u v p q
+
+unfoldable pub if_less_signed : Val → Val → Val → Val → Val
+if_less_signed u v p q = Val.pick Test.lt u v p q
+
+unfoldable pub same : Val → Val → Fact
+same u v = record { test = Test.eq; left = u; right = v; is = true }
+
+unfoldable pub differ : Val → Val → Fact
+differ u v = record { test = Test.eq; left = u; right = v; is = false }
+
+unfoldable pub less : Val → Val → Fact
+less u v = record { test = Test.ltu; left = u; right = v; is = true }
+
+unfoldable pub at_least : Val → Val → Fact
+at_least u v = record { test = Test.ltu; left = u; right = v; is = false }
+
+unfoldable pub less_signed : Val → Val → Fact
+less_signed u v = record { test = Test.lt; left = u; right = v; is = true }
+
+unfoldable pub at_least_signed : Val → Val → Fact
+at_least_signed u v = record { test = Test.lt; left = u; right = v; is = false }
+
+-- So many cycles, and for each pair so many times the value.
+unfoldable pub time : ℕ → List (ℕ × Val) → Span
+time base times = record { base = base; times = times }
+
+-- What is left to show: where the facts hold, the claim is true; or the first time is not longer than the second.
+unfoldable pub so : List Fact → Fact → Task
+so facts claim = Task.so (record { facts = facts; claim = claim })
+
+unfoldable pub soon : List Fact → Span → Span → Task
+soon facts less more = Task.soon facts less more
+
+pub unfolding short = (
+  num, x, at_call, loaded, ram, add, sub, and_, or_, xor_, andn, orn, xnor, sll, srl, sra, slt, sltu, mul, mulhu, divu, remu, minu, maxu, min_, max_, sh1add, sh2add, sh3add, bset, bclr, binv, bext, rol, ror, sext_b, sext_h, zext_b, zext_h, mulh, mulhsu, div_, rem_, clz, ctz, cpop, rev8, orc_b, some_bits, pack, packh,
+  if_equal, if_less, if_less_signed,
+  same, differ, less, at_least, less_signed, at_least_signed, time, so, soon)

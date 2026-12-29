@@ -1,0 +1,1503 @@
+-- The path follower that counts cycles is right.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from native.Nat use div-add-mod, mul-le-mul_left, one-le-pow, pow-succ'
+from ontime.Instr use accesses, always_jumps, is_return, jumps_by_register, may_jump, supported
+from ontime.Calls use
+    AllReturn, Regs_at, Returns, Same, Spares, comes_back, facts_last, in_the_list, mem_last, apart_too, regs_last, times_last, bytes_left
+from ontime.Check use accesses_of_jump, cost_after_jump
+from ontime.Meaning use Fun, Op, meaning, passes
+from ontime.Rule use Covered, Done, Follows, Goes, Memory, cost, fetch, names, on
+from ontime.Runs use Computes, Does, Prompt, State, address, bytes, get, put, ram_after, regs_after
+from ontime.SoundRun use arrives, held_ok, here_ok, more, names_at, notes_at
+from ontime.SoundStep use Agrees, Among, Fits, Right, Works, never_holds, right, stays, works
+from ontime.SoundVal use clear_ok, combine_ok, same_fact_ok, same_facts_ok, same_val_ok, settle_ok, settled_ok, subst_ok
+from ontime.Symbolic use
+    AllHold, Cases, Fact, Holds, Known, Marks, Name, Rules, Val, arrive, arrive_regs, clear, combine, equal, eval,
+    following, from_here, look, never, outcome, same_fact, same_facts, same_val, settle, settled, spared, starting, stays_in,
+    subst
+from ontime.Timed use
+    AllSolved, Callee, Clock, Sized, Solved, Span, Stop, Task, add_up, after_goal, all_in, among, as_registers,
+    back_to, before_goal, both, can_return, claiming, come, come_to, cycles, each_case, each_once, factors,
+    find_callee, find_stop, first_one, for_all, for_claim, for_stop, from_now, given_back, impossible, in_case,
+    in_time, is_num, lasting, lasts, later_by, mem_fits, moved, needs, nothing, number_of, numbers,
+    nearby, numbers_only, of_use, one_of, one_of_these, one_step, only_facts, only_mem, only_regs, open_cases, or_anew,
+    over, price, regs_are, regs_fit, same_span, same_task, same_times, shares_any, skips, summed, total,
+    touching, under, values_of, walk, ways, went, worth
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from ontime.Watch use names_now, notes_after, now, watch
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- `n` bytes are `n` bytes; and 0 fits everywhere.
+pub bytes_fit : (ram : ℕ → ℕ) (n a : ℕ) → bytes ram n a < 256 ^ n
+unfolding bytes
+bytes_fit ram zero a = omega
+bytes_fit ram (suc n) a =
+    let later : bytes ram n (suc a) < 256 ^ n = bytes_fit ram n (suc a) in
+    let more_ : 256 ^ suc n ≡ 256 * 256 ^ n = pow-succ' 256 n in
+    omega (later, more_)
+
+nothing_sized : Sized (λ y. 0)
+nothing_sized = record { reg = λ a. omega; noted = λ a. omega; ram = λ n k a. one-le-pow n 256 omega }
+
+-- NUMBERS OF CYCLES. With other values in place of the names,
+moved_ok :
+    (ρ ρ' : Name → ℕ) (σ : Name → Val) → ((x : Name) → ρ' x ≡ eval ρ (σ x)) → (l : List (ℕ × Val))
+    → total ρ' l ≡ total ρ (moved σ l)
+unfolding total moved
+moved_ok ρ ρ' σ h [] = refl
+moved_ok ρ ρ' σ h (p ∷ l) = rw (subst_ok ρ ρ' σ h p.1, moved_ok ρ ρ' σ h l)
+
+later_by_ok :
+    (ρ ρ' : Name → ℕ) (σ : Name → Val) → ((x : Name) → ρ' x ≡ eval ρ (σ x)) → (n : ℕ) (s : Span)
+    → worth ρ (later_by n σ s) ≡ n + worth ρ' s
+unfolding worth later_by
+later_by_ok ρ ρ' σ h n s = omega (moved_ok ρ ρ' σ h s.times)
+
+-- and with everything added up that is known.
+add_up_ok :
+    (ρ : Name → ℕ) (k : ℕ) (v : Val) (s : Span) → worth ρ (add_up k v s) ≡ k * eval ρ v + worth ρ s
+unfolding worth add_up total eval
+add_up_ok ρ k (Val.num n) s = omega
+add_up_ok ρ k _ s = omega
+
+summed_ok :
+    (ρ : Name → ℕ) (facts : List Fact) → AllHold ρ facts → (base : ℕ) (l : List (ℕ × Val))
+    → worth ρ (summed facts base l) ≡ base + total ρ l
+unfolding summed total
+summed_ok ρ facts h base [] = unfold worth cycles total in refl
+summed_ok ρ facts h base (p ∷ l) =
+    omega
+      (add_up_ok ρ p.0 (settle facts p.1) (summed facts base l), summed_ok ρ facts h base l,
+        ap (λ z. p.0 * z) (settle_ok ρ facts h p.1))
+
+touching_ok :
+    (ρ : Name → ℕ) (facts : List Fact) (l : List Val) → AllHold ρ facts → AllHold ρ (touching facts l)
+unfolding touching AllHold
+touching_ok ρ [] l h = h
+touching_ok ρ (f ∷ rest) l h =
+    go (shares_any f.left l || shares_any f.right l) (touching_ok ρ rest l h.1)
+  where
+    go :
+        (c : Bool) → AllHold ρ (touching rest l)
+        → AllHold ρ (cond c (f ∷ touching rest l) (touching rest l))
+    go true later = (h.0, later)
+    go false later = later
+
+nearby_ok :
+    (k : ℕ) (ρ : Name → ℕ) (facts : List Fact) (l : List Val) → AllHold ρ facts
+    → AllHold ρ (nearby k facts l)
+unfolding nearby
+nearby_ok zero ρ facts l h = touching_ok ρ facts l h
+nearby_ok (suc k) ρ facts l h = nearby_ok k ρ facts (values_of (touching facts l) l) h
+
+of_use_ok :
+    (k : ℕ) (ρ : Name → ℕ) (facts : List Fact) (l : List Val) → AllHold ρ facts
+    → AllHold ρ (of_use k facts l)
+unfolding of_use
+of_use_ok k ρ facts [] h = h
+of_use_ok k ρ facts (v ∷ l) h = go (leb 9 k)
+  where
+    go : (c : Bool) → AllHold ρ (cond c facts (nearby k facts (v ∷ l)))
+    go true = h
+    go false = nearby_ok k ρ facts (v ∷ l) h
+
+for_claim_ok :
+    (k : ℕ) (ρ : Name → ℕ) (facts : List Fact) (f : Fact) → AllHold ρ facts
+    → AllHold ρ (for_claim k facts f)
+unfolding for_claim
+for_claim_ok k ρ facts f h = go (numbers_only f.left f.right)
+  where
+    go : (c : Bool) → AllHold ρ (cond c facts (of_use k facts (f.left ∷ f.right ∷ [])))
+    go true = h
+    go false = of_use_ok k ρ facts (f.left ∷ f.right ∷ []) h
+
+same_times_ok : (l l' : List (ℕ × Val)) → same_times l l' ≡ true → l ≡ l'
+unfolding same_times
+same_times_ok [] [] h = refl
+same_times_ok (p ∷ l) (q ∷ l') h =
+    let (a, b, c) = parts in
+    cc (first a, same_val_ok p.1 q.1 b, same_times_ok l l' c)
+  where
+    parts : (eqb p.0 q.0 ≡ true) × (same_val p.1 q.1 ≡ true) × (same_times l l' ≡ true)
+    parts = grind_qf
+    first : eqb p.0 q.0 ≡ true → p.0 ≡ q.0
+    first a = grind_qf
+same_times_ok _ _ h = grind_qf
+
+nothing_ok : (ρ : Name → ℕ) (l : List (ℕ × Val)) → nothing l ≡ true → total ρ l ≡ 0
+unfolding nothing total
+nothing_ok ρ [] h = refl
+nothing_ok ρ (p ∷ l) h = grind_qf
+
+-- What one can see to be not larger.
+clearly_ok :
+    (ρ : Name → ℕ) (a b : ℕ) (l l' : List (ℕ × Val))
+    → (leb a b && (nothing l || same_times l l')) ≡ true → a + total ρ l ≤ b + total ρ l'
+clearly_ok ρ a b l l' h = go (nothing l) refl (parts h).1
+  where
+    parts :
+        (leb a b && (nothing l || same_times l l')) ≡ true
+        → (a ≤ b) × ((nothing l || same_times l l') ≡ true)
+    parts h = grind_qf
+    go : (c : Bool) → nothing l ≡ c → (c || same_times l l') ≡ true → a + total ρ l ≤ b + total ρ l'
+    go true e k = omega (nothing_ok ρ l e, (parts h).0)
+    go false e k = rw (same_times_ok l l' k) (omega (parts h).0)
+
+pub in_time_ok :
+    (k : ℕ) (ρ : Name → ℕ) → Sized ρ → (facts : List Fact) → AllHold ρ facts → (less more : Span)
+    (rest : List Task)
+    → AllSolved (in_time k facts less more rest) → (worth ρ less ≤ worth ρ more) × AllSolved rest
+unfolding in_time AllSolved Solved worth
+in_time_ok k ρ z facts h less more rest solved =
+    let both : (worth ρ a ≤ worth ρ b) × AllSolved rest =
+          go (leb a.base b.base && (nothing a.times || same_times a.times b.times)) refl solved in
+    (omega (both.0, is_a, is_b), both.1)
+  where
+    a : Span
+    a = summed facts less.base less.times
+    b : Span
+    b = summed facts more.base more.times
+    is_a : worth ρ a ≡ worth ρ less
+    is_a = summed_ok ρ facts h less.base less.times
+    is_b : worth ρ b ≡ worth ρ more
+    is_b = summed_ok ρ facts h more.base more.times
+    go :
+        (c : Bool) → (leb a.base b.base && (nothing a.times || same_times a.times b.times)) ≡ c
+        → AllSolved (cond c rest (Task.soon (of_use k facts (factors (a.times ++ b.times))) a b ∷ rest))
+        → (worth ρ a ≤ worth ρ b) × AllSolved rest
+    go false e solved' = (solved'.0 ρ z (of_use_ok k ρ facts (factors (a.times ++ b.times)) h), solved'.1)
+    go true e solved' = (clearly_ok ρ a.base b.base a.times b.times e, solved')
+
+-- A REGISTER THAT CAN HOLD ONLY A FEW NUMBERS holds one of them.
+one_of_few :
+    (a first step count d : ℕ) → a < 2 ^ 32 → first ≤ 2 ^ 32 → d ≡ (a + (2 ^ 32 - first)) % 2 ^ 32
+    → d < step * count → d % step ≡ 0 → (k : ℕ) × (k < count) × (a ≡ (first + step * k) % 2 ^ 32)
+one_of_few a first step count d small fits e less none_ = (d / step, which omega, omega (back, none_, e, small, fits))
+  where
+    back : step * (d / step) + d % step ≡ d
+    back = div-add-mod d step
+    which : (d / step < count) ⊎ (count ≤ d / step) → d / step < count
+    which (inl l) = l
+    which (inr l) = absurd (omega (mul-le-mul_left step l, back, less))
+
+one_of_ok :
+    (ρ : Name → ℕ) (s : Cases) (v : Val) (a : ℕ) → a < 2 ^ 32 → a ≡ eval ρ v → s.first ≤ 2 ^ 32
+    → AllHold ρ (one_of s v) → (k : ℕ) × (k < s.count) × (a ≡ number_of s k)
+unfolding one_of AllHold Holds passes eval number_of equal ontime.Meaning.apply
+one_of_ok ρ s v a small is fits h =
+    one_of_few a s.first s.step s.count (eval ρ (combine Fun.sub v (Val.num s.first))) small fits
+      (rw is (combine_ok ρ Fun.sub v (Val.num s.first)))
+      (grind_qf (h.0))
+      (grind_qf (h.1.0, combine_ok ρ Fun.remu (combine Fun.sub v (Val.num s.first)) (Val.num s.step)))
+
+-- TASKS.
+pub claiming_ok :
+    (k : ℕ) (ρ : Name → ℕ) → Sized ρ → (facts : List Fact) → AllHold ρ facts → (claims : List Fact)
+    (rest : List Task)
+    → AllSolved (claiming k facts claims rest) → AllHold ρ claims × AllSolved rest
+unfolding claiming AllHold AllSolved Solved
+claiming_ok k ρ z facts h [] rest solved = (tt, solved)
+claiming_ok k ρ z facts h (f ∷ l) rest solved =
+    go (clear facts (settled facts f)) refl solved (claiming_ok k ρ z facts h l rest)
+  where
+    go :
+        (c : Bool) → clear facts (settled facts f) ≡ c
+        → AllSolved
+            (cond c (claiming k facts l rest)
+              (Task.so (record { facts = for_claim k facts (settled facts f); claim = settled facts f })
+                ∷ claiming k facts l rest))
+        → (AllSolved (claiming k facts l rest) → AllHold ρ l × AllSolved rest)
+        → (Holds ρ f × AllHold ρ l) × AllSolved rest
+    go true e solved later =
+        let (hold, others) = later solved in
+        ((settled_ok ρ facts h f (clear_ok ρ facts h (settled facts f) e), hold), others)
+    go false e solved later =
+        let (hold, others) = later solved.1 in
+        ((settled_ok ρ facts h f (solved.0 ρ z (for_claim_ok k ρ facts (settled facts f) h)), hold), others)
+
+pub impossible_ok :
+    (k : ℕ) (ρ : Name → ℕ) → Sized ρ → (q : Known) → AllHold ρ q.facts → AllSolved (impossible k q) → ⊥
+unfolding impossible AllHold
+impossible_ok k ρ z q h solved =
+    never_holds ρ (claiming_ok k ρ z q.facts h (never ∷ []) [] solved).0.0
+
+pub both_solved : (l l' : List Task) → AllSolved (l ++ l') → AllSolved l × AllSolved l'
+unfolding AllSolved
+both_solved [] l' h = (tt, h)
+both_solved (t ∷ l) l' h = let (a, b) = both_solved l l' h.1 in ((h.0, a), b)
+
+-- Each task once.
+same_span_ok : (a b : Span) → same_span a b ≡ true → a ≡ b
+unfolding same_span
+same_span_ok a b h = let (e, l) = parts in cc (e, same_times_ok a.times b.times l)
+  where
+    parts : (a.base ≡ b.base) × (same_times a.times b.times ≡ true)
+    parts = grind_qf
+
+same_task_ok : (t u : Task) → same_task t u ≡ true → Solved u → Solved t
+unfolding same_task Solved
+same_task_ok (Task.so d) (Task.so e) h solved =
+    let (a, b) = parts in
+    λ ρ fit all. rw (same_fact_ok d.claim e.claim a) (solved ρ fit (rw (same_facts_ok d.facts e.facts b) at all))
+  where
+    parts : (same_fact d.claim e.claim ≡ true) × (same_facts d.facts e.facts ≡ true)
+    parts = grind_qf
+same_task_ok (Task.soon f a b) (Task.soon g c d) h solved =
+    let (x, y, z) = parts in
+    λ ρ fit all. rw (same_span_ok a c x, same_span_ok b d y) (solved ρ fit (rw (same_facts_ok f g z) at all))
+  where
+    parts : (same_span a c ≡ true) × (same_span b d ≡ true) × (same_facts f g ≡ true)
+    parts = grind_qf
+same_task_ok _ _ h solved = grind_qf
+
+among_ok : (t : Task) (l : List Task) → among t l ≡ true → AllSolved l → Solved t
+unfolding among AllSolved
+among_ok t [] h solved = grind_qf
+among_ok t (u ∷ l) h solved = go (same_task t u) refl h (λ k. among_ok t l k solved.1)
+  where
+    go :
+        (c : Bool) → same_task t u ≡ c → (c || among t l) ≡ true → (among t l ≡ true → Solved t)
+        → Solved t
+    go true e k later = same_task_ok t u e solved.0
+    go false e k later = later k
+
+pub each_once_ok : (l : List Task) → AllSolved (each_once l) → AllSolved l
+unfolding each_once AllSolved
+each_once_ok [] solved = tt
+each_once_ok (t ∷ l) solved = go (among t (each_once l)) refl solved (each_once_ok l)
+  where
+    go :
+        (c : Bool) → among t (each_once l) ≡ c → AllSolved (cond c (each_once l) (t ∷ each_once l))
+        → (AllSolved (each_once l) → AllSolved l) → Solved t × AllSolved l
+    go true e solved' later = (among_ok t (each_once l) e solved', later solved')
+    go false e solved' later = (solved'.0, later solved'.1)
+
+-- One of the cases.
+that_case :
+    (go : Known → List Task) (s : Cases) (q : Known) (c k : ℕ) → k < c → AllSolved (each_case go s q c)
+    → AllSolved (go (in_case s k q))
+unfolding each_case
+that_case go s q zero k l solved = absurd omega
+that_case go s q (suc c) k l solved =
+    let both = both_solved (go (in_case s c q)) (each_case go s q c) solved in
+    which omega both.0 (λ l. that_case go s q c k l both.1)
+  where
+    which :
+        (k ≡ c) ⊎ (k < c) → AllSolved (go (in_case s c q)) → (k < c → AllSolved (go (in_case s k q)))
+        → AllSolved (go (in_case s k q))
+    which (inl e) this later = rw e this
+    which (inr l) this later = later l
+
+in_case_ok :
+    (ρ : Name → ℕ) (s : Cases) (k : ℕ) (q : Known) (now_ : State) (notes : ℕ → ℕ) → Agrees ρ q now_ notes
+    → now_.reg s.reg ≡ number_of s k → Agrees ρ (in_case s k q) now_ notes
+unfolding in_case look eval AllHold Holds equal passes
+in_case_ok ρ s k q now_ notes agrees is = record {
+  regs = λ a. go a (eqb s.reg a) refl;
+  ram = agrees.ram;
+  facts = (grind_qf (agrees.regs s.reg, is), agrees.facts);
+  noted = agrees.noted;
+}
+  where
+    go :
+        (a : ℕ) (c : Bool) → eqb s.reg a ≡ c
+        → now_.reg a ≡ eval ρ (cond c (Val.num (number_of s k)) (look Name.register q.regs a))
+    go a true e = let same : s.reg ≡ a = grind_qf in rw (← same) is
+    go a false e = agrees.regs a
+
+open_fits : (o : Option Cases) (q : Known) (s : Cases) → open_cases o q ≡ some s → s.first ≤ 2 ^ 32
+unfolding open_cases
+open_fits none q s e = grind_qf
+open_fits (some t) q s e = go (is_num (look Name.register q.regs t.reg)) (leb t.first (2 ^ 32)) refl e
+  where
+    go :
+        (a b : Bool) → leb t.first (2 ^ 32) ≡ b → cond (a || not b) none (some t) ≡ some s
+        → s.first ≤ 2 ^ 32
+    go true b f e = grind_qf
+    go false false f e = grind_qf
+    go false true f e = let same : t ≡ s = cc in rw (← same) grind_qf
+
+-- THE STOP THAT IS TAKEN has the right address, and its tasks are among all tasks.
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) (fuel : ℕ) where
+  found_stop :
+      (l : List Stop) (pc : ℕ) (q : Known) (s : Stop) → find_stop l pc q ≡ some s
+      → AllSolved (for_all m rules marks clock stops fuel l)
+      → (s.at ≡ pc) × AllSolved (for_stop m rules marks clock stops fuel s)
+  unfolding find_stop for_all
+  found_stop [] pc q s e solved = absurd (no s e)
+    where
+      no : (s : Stop) → none ≡ some s → ⊥
+      no s e = grind_qf
+  found_stop (w ∷ l) pc q s e solved =
+      let both =
+            both_solved (for_stop m rules marks clock stops fuel w)
+              (for_all m rules marks clock stops fuel l) solved in
+      go (eqb w.at pc && (regs_fit q w.known.regs && mem_fits q w.known.mem)) refl e both.0
+        (λ f. found_stop l pc q s f both.1)
+    where
+      go :
+          (c : Bool) → (eqb w.at pc && (regs_fit q w.known.regs && mem_fits q w.known.mem)) ≡ c
+          → cond c (some w) (find_stop l pc q) ≡ some s
+          → AllSolved (for_stop m rules marks clock stops fuel w)
+          → (find_stop l pc q ≡ some s
+              → (s.at ≡ pc) × AllSolved (for_stop m rules marks clock stops fuel s))
+          → (s.at ≡ pc) × AllSolved (for_stop m rules marks clock stops fuel s)
+      go true c e a later =
+          let e' : w.at ≡ pc = grind_qf in
+          let is : w ≡ s = cc in
+          rw (← is) (e', a)
+      go false c e a later = later e
+
+-- THE COST of one instruction after another: `went` is right about whether it jumped, as far as that
+-- matters.
+cost_grows : (a b pc : ℕ) → cost a false b pc ≤ cost a true b pc
+unfolding cost
+cost_grows a b pc = grind_qf
+
+cost_always :
+    (a b pc : ℕ) (i j : Bool) → always_jumps a ≡ true → cost a i b pc ≡ cost a j b pc
+unfolding cost
+cost_always a b pc i j h = rw h refl
+
+by_register_always : (c : ℕ) → jumps_by_register c ≡ true → always_jumps c ≡ true
+unfolding always_jumps
+by_register_always c h = rw h refl
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) where
+  went_ok :
+      (d : Done) (to next : ℕ) → Goes d to
+      → cost d.code d.jumped next to ≤ cost d.code (went m rules marks clock stops d.pc d.code to) next to
+  unfolding Goes went
+  went_ok d to next goes = go goes (went m rules marks clock stops d.pc d.code to) refl
+    where
+      go :
+          ((d.jumped ≡ false) × (always_jumps d.code ≡ false) × (to ≡ on d.pc d.code))
+          ⊎ ((d.jumped ≡ true)
+              × ((always_jumps d.code || may_jump d.code) ≡ true)
+              × (jumps_by_register d.code ≡ false → to ≡ names d.pc d.code))
+          → (b : Bool) → (not (eqb to (on d.pc d.code)) || eqb (names d.pc d.code) (on d.pc d.code)) ≡ b
+          → cost d.code d.jumped next to ≤ cost d.code b next to
+      go (inl (j, _, _)) false e = rw j omega
+      go (inl (j, _, _)) true e = rw j (cost_grows d.code next to)
+      go (inr (j, _, _)) true e = rw j omega
+      go (inr (j, _, named)) false e = by_register (jumps_by_register d.code) refl
+        where
+          by_register :
+              (r : Bool) → jumps_by_register d.code ≡ r
+              → cost d.code d.jumped next to ≤ cost d.code false next to
+          by_register true r =
+              omega (cost_always d.code next to d.jumped false (by_register_always d.code r))
+          by_register false r = let there : to ≡ names d.pc d.code = named r in absurd grind_qf
+
+-- THE CALLEE THAT IS TAKEN begins where the jump leads to, and its proof is among the proofs.
+found_callee :
+    (m : Memory) (patience : ℕ → ℕ) (l : List Callee) (to : ℕ) (q : Known) (f : Callee)
+    → find_callee l to q ≡ some f → AllReturn m patience l → (f.at ≡ to) × Returns m patience f
+unfolding find_callee AllReturn
+found_callee m patience [] to q f e all = absurd (no f e)
+  where
+    no : (f : Callee) → none ≡ some f → ⊥
+    no f e = grind_qf
+found_callee m patience (g ∷ l) to q f e all =
+    go (eqb g.at to && (regs_are q g.regs && mem_fits q g.mem)) refl e all.0
+      (λ e'. found_callee m patience l to q f e' all.1)
+  where
+    go :
+        (c : Bool) → (eqb g.at to && (regs_are q g.regs && mem_fits q g.mem)) ≡ c
+        → cond c (some g) (find_callee l to q) ≡ some f → Returns m patience g
+        → (find_callee l to q ≡ some f → (f.at ≡ to) × Returns m patience f)
+        → (f.at ≡ to) × Returns m patience f
+    go true c e a later =
+        let there : g.at ≡ to = grind_qf in
+        let is : g ≡ f = cc in
+        rw (← is) (there, a)
+    go false c e a later = later e
+
+no_callee : (to : ℕ) (q : Known) (f : Callee) → find_callee [] to q ≡ some f → ⊥
+unfolding find_callee
+no_callee to q f e = grind_qf
+
+-- What it means that a call is followed no further.
+record Skipped (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) (fuel : ℕ)
+    (c to : ℕ) (q : Known) (f : Callee) (s : Stop) : Type 0 where
+  pub jumps : always_jumps c ≡ true
+  pub there : f.at ≡ to
+  pub returns : Returns m marks.patience f
+  pub from_ : ℕ
+  pub link : look Name.register q.regs 1 ≡ Val.num from_
+  pub back : s.at ≡ from_ / 2 * 2
+  pub solved : AllSolved (for_stop m rules marks clock stops fuel s)
+  pub some_calls : clock.calls ≡ [] → ⊥
+
+skipped :
+    (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) (fuel : ℕ)
+    → AllReturn m marks.patience clock.calls → AllSolved (for_all m rules marks clock stops fuel stops)
+    → (c to : ℕ) (q : Known) (p : Callee × Stop) → skips m rules marks clock stops c to q ≡ some p
+    → Skipped m rules marks clock stops fuel c to q p.0 p.1
+unfolding skips back_to
+skipped m rules marks clock stops fuel proved todo c to q p e = by_jump (always_jumps c) refl e
+  where
+    nothing_found : {A : Type 0} (y : A) → none ≡ some y → ⊥
+    nothing_found y e = grind_qf
+    by_stop :
+        (f : Callee) → find_callee clock.calls to q ≡ some f → always_jumps c ≡ true → (from_ : ℕ)
+        → look Name.register q.regs 1 ≡ Val.num from_ → (o : Option Stop)
+        → find_stop stops (from_ / 2 * 2) q ≡ o
+        → elim o [ none ↦ none | some s ↦ some (f, s) ] ≡ some p
+        → Skipped m rules marks clock stops fuel c to q p.0 p.1
+    by_stop f fe j a la none se e = absurd (nothing_found p e)
+    by_stop f fe j a la (some s) se e =
+        let is : (f, s) ≡ p = cc in
+        let (there, returns) = found_callee m marks.patience clock.calls to q f fe proved in
+        let (at, solved) = found_stop m rules marks clock stops fuel stops (a / 2 * 2) q s se todo in
+        rw (← is)
+          (record {
+            jumps = j; there = there; returns = returns; from_ = a; link = la; back = at; solved = solved;
+            some_calls = λ empty. no_callee to q f (rw empty at fe);
+          })
+    by_link :
+        (f : Callee) → find_callee clock.calls to q ≡ some f → always_jumps c ≡ true → (v : Val)
+        → look Name.register q.regs 1 ≡ v
+        → elim (back_to v) [
+            | none ↦ none
+            | some back ↦ elim (find_stop stops back q) [ none ↦ none | some s ↦ some (f, s) ]
+          ] ≡ some p
+        → Skipped m rules marks clock stops fuel c to q p.0 p.1
+    by_link f fe j (Val.num a) la e = by_stop f fe j a la (find_stop stops (a / 2 * 2) q) refl e
+    by_link f fe j _ la e = absurd (nothing_found p e)
+    by_callee :
+        always_jumps c ≡ true → (o : Option Callee) → find_callee clock.calls to q ≡ o
+        → elim o [
+            | none ↦ none
+            | some f ↦ elim (back_to (look Name.register q.regs 1)) [
+                | none ↦ none
+                | some back ↦ elim (find_stop stops back q) [ none ↦ none | some s ↦ some (f, s) ]
+              ]
+          ] ≡ some p
+        → Skipped m rules marks clock stops fuel c to q p.0 p.1
+    by_callee j none fe e = absurd (nothing_found p e)
+    by_callee j (some f) fe e = by_link f fe j (look Name.register q.regs 1) refl e
+    by_jump :
+        (b : Bool) → always_jumps c ≡ b
+        → cond b
+            (elim (find_callee clock.calls to q) [
+              | none ↦ none
+              | some f ↦ elim (back_to (look Name.register q.regs 1)) [
+                  | none ↦ none
+                  | some back ↦ elim (find_stop stops back q) [ none ↦ none | some s ↦ some (f, s) ]
+                ]
+            ])
+            none
+            ≡ some p
+        → Skipped m rules marks clock stops fuel c to q p.0 p.1
+    by_jump false j e = absurd (nothing_found p e)
+    by_jump true j e = by_callee j (find_callee clock.calls to q) refl e
+
+-- A RETURN goes where register 1 says, and changes no other register than number 0.
+a_return : (pc c : ℕ) → is_return c ≡ true → meaning pc c ≡ Op.jump_to 0 1 0
+unfolding is_return following
+a_return pc c h = go which
+  where
+    which : (c ≡ 0x8082) ⊎ (c ≡ 0x00008067)
+    which = grind_qf
+    go : (c ≡ 0x8082) ⊎ (c ≡ 0x00008067) → meaning pc c ≡ Op.jump_to 0 1 0
+    go (inl e) = rw e refl
+    go (inr e) = rw e refl
+
+return_jumps : (c : ℕ) → is_return c ≡ true → always_jumps c ≡ true
+unfolding is_return following
+return_jumps c h = go which
+  where
+    which : (c ≡ 0x8082) ⊎ (c ≡ 0x00008067)
+    which = grind_qf
+    go : (c ≡ 0x8082) ⊎ (c ≡ 0x00008067) → always_jumps c ≡ true
+    go (inl e) = rw e refl
+    go (inr e) = rw e refl
+
+-- Two numbers of cycles, one after the other.
+total_both : (ρ : Name → ℕ) (l l' : List (ℕ × Val)) → total ρ (l ++ l') ≡ total ρ l + total ρ l'
+unfolding total
+total_both ρ [] l' = omega
+total_both ρ (p ∷ l) l' = omega (total_both ρ l l')
+
+both_worth : (ρ : Name → ℕ) (a b : Span) → worth ρ (both a b) ≡ worth ρ a + worth ρ b
+unfolding worth both
+both_worth ρ a b = omega (total_both ρ a.times b.times)
+
+-- A WHOLE RUN, however long it is.
+this_one : (a b : Bool) → (a && b) ≡ true → a ≡ true
+this_one true b h = refl
+this_one false b h = h
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (clock : Clock) (stops : List Stop) (fuel : ℕ)
+    (r : ℕ → Done) (x : ℕ → State) (got given start : ℕ → ℕ) (n : ℕ) (follows : Follows m r n)
+    (computes : Computes r x got n) (prompt : Prompt marks.patience r x n)
+    (small_notes : (j a : ℕ) → notes_at rules r x got given start j a < 2 ^ 32)
+    (todo : AllSolved (for_all m rules marks clock stops fuel stops))
+    -- The functions with a proof of their own; if there are any, the notes have to stay as they are.
+    (proved : AllReturn m marks.patience clock.calls)
+    (still : (clock.calls ≡ []) ⊎ ((j a : ℕ) → notes_at rules r x got given start j a ≡ start a)) where
+  abbrev names_here : ℕ → Name → ℕ
+  names_here = names_at rules r x got given start
+
+  abbrev notes_here : ℕ → ℕ → ℕ
+  notes_here = notes_at rules r x got given start
+
+  sized : (j : ℕ) → suc j ≤ n → Sized (names_here j)
+  unfolding now names_now
+  sized j l = record {
+    reg = computes.small (suc j) l; noted = small_notes j;
+    ram = λ l k a. bytes_fit (x (suc (j + k))).ram l a;
+  }
+
+  -- What is known before the instruction number `suc j`: the last stop was at the instruction number
+  -- `suc base`, what is known since then fits, and all that has to be shown from here on is shown. And
+  -- the time: from where the counting began, the goal is at most `own` cycles away, and at most `spent` of
+  -- them have passed when this instruction ends.
+  record Inv (j : ℕ) : Type 0 where
+    pub base : ℕ
+    pub q : Known
+    pub left : ℕ
+    pub own : Span
+    pub spent : ℕ
+    pub at : j ≡ base + q.age
+    pub room : suc j ≤ n
+    pub covered : Covered r (suc j)
+    pub agrees : Agrees (names_here base) q (x (suc j)) (notes_here j)
+    pub solved :
+        AllSolved
+          (walk m rules marks clock stops left (r (suc j)).pc (r (suc j)).code q own spent)
+    pub some_left : suc spent ≤ worth (names_here base) own
+    pub within : (a : ℕ) → clock.again ≡ some a → worth (names_here base) own ≤ spent + a
+    pub close : (a : ℕ) → clock.anew (r (suc j)).pc ≡ some a → worth (names_here base) own ≤ spent + a
+
+  abbrev all_of_it : {j : ℕ} → Inv j → ℕ
+  all_of_it i = worth (names_here i.base) i.own
+
+  under_ok :
+      (ρ : Name → ℕ) → Sized ρ → (facts : List Fact) → AllHold ρ facts → (own : Span) (o : Option ℕ)
+      (rest : List Task)
+      → AllSolved (under m rules marks clock stops facts own o rest)
+      → ((a : ℕ) → o ≡ some a → worth ρ own ≤ a) × AllSolved rest
+  unfolding under worth cycles total
+  under_ok ρ z facts h own none rest solved = (λ a e. absurd (no a e), solved)
+    where
+      no : (a : ℕ) → none ≡ some a → ⊥
+      no a e = grind_qf
+  under_ok ρ z facts h own (some b) rest solved =
+      let both = in_time_ok clock.reach ρ z facts h own (cycles b) rest solved in
+      (λ a e. let same : b ≡ a = cc in omega (both.0, same), both.1)
+
+  -- AT A STOP.
+  at_stop :
+      (j : ℕ) (s : Stop) → suc j ≤ n → Covered r j → s.at ≡ (r (suc j)).pc
+      → AllSolved (for_stop m rules marks clock stops fuel s)
+      → ((c : ℕ) → fetch m (r (suc j)).pc ≡ some c → (r (suc j)).code ≡ c)
+      → Agrees (names_here j) (starting s.known) (x (suc j)) (notes_here j)
+      → (i : Inv j) × (i.spent ≡ 0) × (all_of_it i ≡ worth (names_here j) s.most)
+  unfolding for_stop starting worth cycles total
+  at_stop j s room cov there solved code agrees = by_fetch (fetch m s.at) refl solved
+    where
+      by_fetch :
+          (o : Option ℕ) → fetch m s.at ≡ o
+          → AllSolved
+              (elim o [
+                | none ↦ impossible clock.reach s.known
+                | some c ↦
+                    cond (supported c)
+                      (in_time clock.reach s.known.facts (cycles 1) s.most
+                        (under m rules marks clock stops s.known.facts s.most clock.again
+                          (under m rules marks clock stops s.known.facts s.most (clock.anew s.at)
+                            (walk m rules marks clock stops fuel s.at c (starting s.known) s.most 0))))
+                      (impossible clock.reach s.known)
+              ])
+          → (i : Inv j) × (i.spent ≡ 0) × (all_of_it i ≡ worth (names_here j) s.most)
+      by_fetch none f solved = absurd (impossible_ok clock.reach (names_here j) (sized j room) s.known agrees.facts solved)
+      by_fetch (some c) f solved =
+          let is : (r (suc j)).code ≡ c = code c (rw there at f) in
+          by_support (supported (r (suc j)).code) refl (rw (← is, there) at solved)
+        where
+          by_support :
+              (b : Bool) → supported (r (suc j)).code ≡ b
+              → AllSolved
+                  (cond b
+                    (in_time clock.reach s.known.facts (cycles 1) s.most
+                      (under m rules marks clock stops s.known.facts s.most clock.again
+                        (under m rules marks clock stops s.known.facts s.most (clock.anew (r (suc j)).pc)
+                          (walk m rules marks clock stops fuel (r (suc j)).pc (r (suc j)).code
+                            (starting s.known) s.most 0))))
+                    (impossible clock.reach s.known))
+              → (i : Inv j) × (i.spent ≡ 0) × (all_of_it i ≡ worth (names_here j) s.most)
+          by_support false sup solved =
+              absurd (impossible_ok clock.reach (names_here j) (sized j room) s.known agrees.facts solved)
+          by_support true sup solved =
+              let one = in_time_ok clock.reach (names_here j) (sized j room) s.known.facts agrees.facts (cycles 1) s.most _ solved in
+              let two = under_ok (names_here j) (sized j room) s.known.facts agrees.facts s.most clock.again _ one.1 in
+              let three =
+                    under_ok (names_here j) (sized j room) s.known.facts agrees.facts s.most (clock.anew (r (suc j)).pc) _
+                      two.1 in
+              (
+                record {
+                  base = j; q = starting s.known; left = fuel; own = s.most; spent = 0; at = omega; room = room;
+                  covered = more r cov sup; agrees = agrees; solved = three.1; some_left = omega one.0;
+                  within = λ a e. omega (two.0 a e); close = λ a e. omega (three.0 a e);
+                },
+                refl,
+                refl,
+              )
+
+  from_now_ok :
+      (a : ℕ) (rest : List Task) → AllSolved (from_now m rules marks clock stops a rest)
+      → (1 ≤ a) × ((b : ℕ) → clock.again ≡ some b → a ≤ b) × AllSolved rest
+  unfolding from_now worth cycles total AllHold
+  from_now_ok a rest solved =
+      let one = in_time_ok clock.reach (λ y. 0) nothing_sized [] tt (cycles 1) (cycles a) _ solved in
+      let two = under_ok (λ y. 0) nothing_sized [] tt (cycles a) clock.again rest one.1 in
+      (omega one.0, λ b e. omega (two.0 b e), two.1)
+
+  -- What is known when the chip gets to the instruction number `suc j`.
+  record Here (j base : ℕ) (q : Known) : Type 0 where
+    pub at : j ≡ base + q.age
+    pub room : suc j ≤ n
+    pub before : Covered r j
+    pub covered : supported (r (suc j)).code ≡ true
+    pub code : (c : ℕ) → fetch m (r (suc j)).pc ≡ some c → (r (suc j)).code ≡ c
+    pub agrees : Agrees (names_here base) q (x (suc j)) (notes_here j)
+
+  sized_there : {j base : ℕ} {q : Known} → Here j base q → Sized (names_here base)
+  sized_there {j} {base} h = sized base (omega (h.at, h.room))
+
+  -- It gets to a stop, or to a place from which the counting begins anew.
+  entered :
+      (j base : ℕ) (q : Known) → Here j base q → (s : Stop) → find_stop stops (r (suc j)).pc q ≡ some s
+      → AllHold (names_here base) (arrive q s.known)
+      → (i : Inv j) × (i.spent ≡ 0) × (all_of_it i ≡ worth (names_here j) s.most)
+  unfolding now names_now
+  entered j base q h s f holds =
+      let (there, solved) = found_stop m rules marks clock stops fuel stops (r (suc j)).pc q s f todo in
+      at_stop j s h.room h.before there solved h.code
+        (arrives (names_here base) (names_here j) q
+          (here_ok rules r x got given start j base q h.at h.agrees)
+          s.known (x (suc j)) (notes_here j) (λ a. refl) (λ i. refl)
+          (held_ok rules r x got given start j base q h.at h.agrees) h.agrees holds)
+
+  counting_anew :
+      (j base k a : ℕ) (q : Known) → Here j base q
+      → AllSolved
+          (from_now m rules marks clock stops a
+            (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q (cycles a) 0))
+      → ((b : ℕ) → clock.anew (r (suc j)).pc ≡ some b → a ≤ b)
+      → (i : Inv j) × (i.spent ≡ 0) × (all_of_it i ≡ a)
+  unfolding worth cycles total
+  counting_anew j base k a q h solved close =
+      let (one, two, rest) = from_now_ok a _ solved in
+      (
+        record {
+          base = base; q = q; left = k; own = cycles a; spent = 0; at = h.at; room = h.room;
+          covered = more r h.before h.covered; agrees = h.agrees; solved = rest; some_left = omega one;
+          within = λ b e. omega (two b e); close = λ b e. omega (close b e);
+        },
+        refl,
+        omega,
+      )
+
+  -- That instruction is a goal, and the program goes on.
+  goal_passed :
+      (j base k a : ℕ) (q : Known) → Here j base q
+      → AllSolved
+          (after_goal m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+            (r (suc j)).code q (some a))
+      → Inv j
+  unfolding after_goal or_anew
+  goal_passed j base k a q h solved = by_stop (find_stop stops (r (suc j)).pc q) refl solved
+    where
+      by_stop :
+          (o : Option Stop) → find_stop stops (r (suc j)).pc q ≡ o
+          → AllSolved
+              (elim o [
+                | some s ↦ claiming clock.reach q.facts (arrive q s.known) []
+                | none ↦
+                    from_now m rules marks clock stops (or_anew m rules marks clock stops (r (suc j)).pc a)
+                      (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q
+                        (cycles (or_anew m rules marks clock stops (r (suc j)).pc a)) 0)
+              ])
+          → Inv j
+      by_stop (some s) f solved =
+          (entered j base q h s f
+            (claiming_ok clock.reach (names_here base) (sized_there h) q.facts h.agrees.facts (arrive q s.known) [] solved).0).0
+      by_stop none f solved =
+          (counting_anew j base k (or_anew m rules marks clock stops (r (suc j)).pc a) q h solved
+            λ b e. rw e omega).0
+
+  goal_or_end :
+      (j base k : ℕ) (q : Known) → Here j base q → (o : Option ℕ)
+      → AllSolved
+          (after_goal m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+            (r (suc j)).code q o)
+      → (a : ℕ) → o ≡ some a → Inv j
+  goal_or_end j base k q h none solved a e = absurd (no a e)
+    where
+      no : (a : ℕ) → none ≡ some a → ⊥
+      no a e = grind_qf
+  goal_or_end j base k q h (some b) solved a e = goal_passed j base k b q h solved
+
+  -- It is none, and by the claims `now` cycles have passed.
+  not_yet :
+      (j base k now_ : ℕ) (q : Known) (own : Span) → Here j base q
+      → ((a : ℕ) → clock.again ≡ some a → worth (names_here base) own ≤ now_ + a)
+      → AllSolved
+          (before_goal m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+            (r (suc j)).code q own now_)
+      → (i : Inv j) × (now_ + all_of_it i ≤ worth (names_here base) own + i.spent)
+  unfolding before_goal
+  not_yet j base k now_ q own h within solved = by_stop (find_stop stops (r (suc j)).pc q) refl solved
+    where
+      by_anew :
+          (o : Option ℕ) → clock.anew (r (suc j)).pc ≡ o
+          → AllSolved
+              (elim o [
+                | none ↦
+                    in_time clock.reach q.facts (cycles (suc now_)) own
+                      (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q own now_)
+                | some a ↦
+                    in_time clock.reach q.facts (cycles (now_ + a)) own
+                      (from_now m rules marks clock stops a
+                        (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q (cycles a) 0))
+              ])
+          → (i : Inv j) × (now_ + all_of_it i ≤ worth (names_here base) own + i.spent)
+      by_anew none f solved =
+          let both = in_time_ok clock.reach (names_here base) (sized_there h) q.facts h.agrees.facts (cycles (suc now_)) own _ solved in
+          (
+            record {
+              base = base; q = q; left = k; own = own; spent = now_; at = h.at; room = h.room;
+              covered = more r h.before h.covered; agrees = h.agrees; solved = both.1;
+              some_left = unfold worth cycles total in omega both.0; within = within;
+              close = λ a e. absurd (no a (sym f ∙ e));
+            },
+            omega,
+          )
+        where
+          no : (a : ℕ) → none ≡ some a → ⊥
+          no a e = grind_qf
+      by_anew (some a) f solved =
+          let both = in_time_ok clock.reach (names_here base) (sized_there h) q.facts h.agrees.facts (cycles (now_ + a)) own _ solved in
+          let (i, zero_, all) =
+                counting_anew j base k a q h both.1 λ b e. let same : some a ≡ some b = sym f ∙ e in
+                  let same' : a ≡ b = cc in omega in
+          (i, unfold worth cycles total in omega (both.0, zero_, all))
+      by_stop :
+          (o : Option Stop) → find_stop stops (r (suc j)).pc q ≡ o
+          → AllSolved
+              (elim o [
+                | some s ↦
+                    claiming clock.reach q.facts (arrive q s.known)
+                      (in_time clock.reach q.facts (later_by now_ (from_here q) s.most) own [])
+                | none ↦
+                    elim (clock.anew (r (suc j)).pc) [
+                      | none ↦
+                          in_time clock.reach q.facts (cycles (suc now_)) own
+                            (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q own now_)
+                      | some a ↦
+                          in_time clock.reach q.facts (cycles (now_ + a)) own
+                            (from_now m rules marks clock stops a
+                              (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code q (cycles a)
+                                0))
+                    ]
+              ])
+          → (i : Inv j) × (now_ + all_of_it i ≤ worth (names_here base) own + i.spent)
+      by_stop none f solved = by_anew (clock.anew (r (suc j)).pc) refl solved
+      by_stop (some s) f solved =
+          let both =
+                claiming_ok clock.reach (names_here base) (sized_there h) q.facts h.agrees.facts (arrive q s.known) _ solved in
+          let soon_ =
+                in_time_ok clock.reach (names_here base) (sized_there h) q.facts h.agrees.facts (later_by now_ (from_here q) s.most) own
+                  [] both.1 in
+          let same =
+                later_by_ok (names_here base) (names_here j) (from_here q)
+                  (here_ok rules r x got given start j base q h.at h.agrees) now_ s.most in
+          let (i, zero_, all) = entered j base q h s f both.0 in
+          (i, omega (soon_.0, same, zero_, all))
+
+  -- ONE INSTRUCTION FURTHER. One of the ways is the one that the chip takes.
+  take :
+      (ρ : Name → ℕ) (age to : ℕ) (s : State) (notes : ℕ → ℕ)
+      (go : ℕ → ℕ → Known → Span → ℕ → List Task) (pc c : ℕ) (own : Span) (spent : ℕ)
+      (l : List (ℕ × Known)) → Among ρ age to s notes l
+      → AllSolved (ways m rules marks clock stops go pc c own spent l)
+      → (w : ℕ × Known) × Fits ρ age to s notes w
+        × AllSolved (come m rules marks clock stops go pc c own spent w)
+  unfolding Among ways
+  take ρ age to s notes go pc c own spent [] a solved = absurd a
+  take ρ age to s notes go pc c own spent (w ∷ l) a solved =
+      let both =
+            both_solved (come m rules marks clock stops go pc c own spent w)
+              (ways m rules marks clock stops go pc c own spent l) solved in
+      which a both.0 (λ a. take ρ age to s notes go pc c own spent l a both.1)
+    where
+      which :
+          Fits ρ age to s notes w ⊎ Among ρ age to s notes l
+          → AllSolved (come m rules marks clock stops go pc c own spent w)
+          → (Among ρ age to s notes l
+              → (w : ℕ × Known) × Fits ρ age to s notes w
+                × AllSolved (come m rules marks clock stops go pc c own spent w))
+          → (w : ℕ × Known) × Fits ρ age to s notes w
+            × AllSolved (come m rules marks clock stops go pc c own spent w)
+      which (inl f) this later = (w, f, this)
+      which (inr a) this later = later a
+
+  -- What the registers have to be at a goal.
+  unfoldable pub Back : ℕ → List (ℕ × ℕ) → Type 0
+  Back j [] = Unit
+  Back j (p ∷ l) = ((x (suc j)).reg p.0 ≡ notes_here j p.1) × Back j l
+
+  given_back_ok :
+      (ρ : Name → ℕ) (j : ℕ) (q : Known) → Agrees ρ q (x (suc j)) (notes_here j) → (l : List (ℕ × ℕ))
+      → AllHold ρ (given_back q l) → Back j l
+  unfolding given_back AllHold Holds equal passes Back
+  given_back_ok ρ j q agrees [] h = tt
+  given_back_ok ρ j q agrees (p ∷ l) h =
+      (is (agrees.regs p.0) (agrees.noted p.1) h.0, given_back_ok ρ j q agrees l h.1)
+    where
+      is :
+          {a b c d : ℕ} → a ≡ b → c ≡ d → eqb b d ≡ true → a ≡ c
+      is e f g = grind_qf
+
+  -- Between two moments, memory changes only in the parts where the program may change it.
+  unfoldable pub Leaves : ℕ → ℕ → Type 0
+  Leaves i k = (b : ℕ) → spared clock.parts 1 b ≡ true → (x k).ram b ≡ (x i).ram b
+
+  unfoldable left_over : {j : ℕ} → Inv j → ℕ
+  left_over i = worth (names_here i.base) i.own - i.spent
+
+  -- Either the next instruction is a goal, and there in time; or it is none, and what is left of the time
+  -- is less by at least what it took; or a function with a proof of its own was called, and the same is so when
+  -- it has come back.
+  data Step (j : ℕ) (i : Inv j) : Type 0 where
+    goal :
+        clock.goal (r (suc (suc j))).pc (r (suc (suc j))).code ≡ true → Back (suc j) clock.back
+        → Covered r (suc (suc j)) → Leaves (suc j) (suc (suc j))
+        → (r (suc (suc j))).finish + i.spent ≤ (r (suc j)).finish + all_of_it i
+        → ((a : ℕ) → clock.again ≡ some a → Inv (suc j)) → Step j i
+    onwards :
+        (k : Inv (suc j)) → Leaves (suc j) (suc (suc j))
+        → (r (suc (suc j))).finish + all_of_it k + i.spent
+            ≤ (r (suc j)).finish + all_of_it i + k.spent
+        → Step j i
+    beyond :
+        (l : ℕ) → suc j < l → (k : Inv l) → Leaves (suc j) (suc l)
+        → (r (suc l)).finish + all_of_it k + i.spent ≤ (r (suc j)).finish + all_of_it i + k.spent
+        → (clock.calls ≡ [] → ⊥) → Step j i
+
+  abbrev Rightly : ℕ → Type 0
+  Rightly j =
+      Right rules marks (names_here j) (r (suc j)) (x (suc j)) (meaning (r (suc j)).pc (r (suc j)).code)
+
+  -- What the instruction itself does, and what is known after it.
+  carried_out :
+      (j : ℕ) → suc j < n → (i : Inv j)
+      → Rightly j
+        × Leaves (suc j) (suc (suc j))
+        × (k : ℕ) × (w : ℕ × Known)
+        × Fits (names_here i.base) i.q.age (r (suc (suc j))).pc (x (suc (suc j))) (notes_here (suc j)) w
+        × AllSolved
+            (come m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+              (r (suc j)).code i.own i.spent w)
+  unfolding walk now names_now notes_after watch Works claiming one_step in_case Leaves
+  carried_out j l i = by_fuel i.left i.solved
+    where
+      ρ : Name → ℕ
+      ρ = names_here i.base
+      d : Done
+      d = r (suc j)
+      op : Op
+      op = meaning (r (suc j)).pc (r (suc j)).code
+      to : ℕ
+      to = (r (suc (suc j))).pc
+      sup : supported (r (suc j)).code ≡ true
+      sup = unfold Covered in i.covered j omega
+      goes : Goes d to
+      goes = follows.way (suc j) l i.covered
+      small : (a : ℕ) → (x (suc j)).reg a < 2 ^ 32
+      small = computes.small (suc j) omega
+      by_fuel :
+          (k : ℕ)
+          → AllSolved
+              (walk m rules marks clock stops k (r (suc j)).pc (r (suc j)).code i.q i.own i.spent)
+          → Rightly j
+            × Leaves (suc j) (suc (suc j))
+            × (k : ℕ) × (w : ℕ × Known)
+            × Fits ρ i.q.age to (x (suc (suc j))) (notes_here (suc j)) w
+            × AllSolved
+                (come m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+                  (r (suc j)).code i.own i.spent w)
+      by_fuel zero solved = absurd (impossible_ok clock.reach ρ (sized i.base (omega (i.at, i.room))) i.q i.agrees.facts solved)
+      by_fuel (suc k) solved = by_case (open_cases (marks.cases d.pc) i.q) refl solved
+        where
+          Then : ℕ → Type 0
+          Then age =
+              Rightly j
+              × Leaves (suc j) (suc (suc j))
+              × (k : ℕ) × (w : ℕ × Known)
+              × Fits ρ age to (x (suc (suc j))) (notes_here (suc j)) w
+              × AllSolved
+                  (come m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+                    (r (suc j)).code i.own i.spent w)
+          -- With everything that is known now.
+          go_on :
+              (q : Known) → j ≡ i.base + q.age → Agrees ρ q (x (suc j)) (notes_here j)
+              → AllSolved
+                  (one_step m rules marks clock stops (walk m rules marks clock stops k) d.pc d.code i.own
+                    i.spent q)
+              → Then q.age
+          go_on q at agrees solved = by_parts (stays_in clock.parts (marks.region d.pc) op q) refl solved
+            where
+              by_parts :
+                  (b : Bool) → stays_in clock.parts (marks.region d.pc) op q ≡ b
+                  → AllSolved
+                      (cond b
+                        (claiming clock.reach q.facts (outcome m rules marks op d.pc d.code q).claims
+                          (ways m rules marks clock stops (walk m rules marks clock stops k) d.pc d.code
+                            i.own i.spent (outcome m rules marks op d.pc d.code q).ways))
+                        (impossible clock.reach q))
+                  → Then q.age
+              by_parts false inside_ solved =
+                  absurd (impossible_ok clock.reach ρ (sized i.base (omega (i.at, i.room))) q agrees.facts solved)
+              by_parts true inside_ solved =
+                  let here = here_ok rules r x got given start j i.base q at agrees in
+                  let read : ρ (Name.loaded q.age) ≡ got (suc j) = ap (λ z. got (suc z)) (sym at) in
+                  let both =
+                        claiming_ok clock.reach ρ (sized i.base (omega (i.at, i.room))) q.facts agrees.facts
+                          (outcome m rules marks op d.pc d.code q).claims _ solved in
+                  let among_ =
+                        works m rules marks ρ (names_here j) q d to (got (suc j)) (x (suc j)) (x (suc (suc j)))
+                          (notes_here j) (notes_here (suc j)) here agrees read goes small op
+                          (computes.regs (suc j) l sup) (computes.ram (suc j) l sup)
+                          (computes.does (suc j) l sup) (λ i. refl) both.0 in
+                  let (w, fits, solved') =
+                        take ρ q.age to (x (suc (suc j))) (notes_here (suc j))
+                          (walk m rules marks clock stops k) d.pc d.code i.own i.spent
+                          (outcome m rules marks op d.pc d.code q).ways among_ both.1 in
+                  (
+                    right m rules marks ρ (names_here j) q d to (got (suc j)) (x (suc j)) (x (suc (suc j)))
+                      (notes_here j) (notes_here (suc j)) here agrees read goes small op both.0,
+                    λ b free.
+                      computes.ram (suc j) l sup b
+                        ∙ stays m rules marks ρ (names_here j) q d to (got (suc j)) (x (suc j)) (x (suc (suc j)))
+                            (notes_here j) (notes_here (suc j)) here agrees read goes small clock.parts op both.0
+                            inside_ b free,
+                    k, w, fits, solved',
+                  )
+          by_case :
+              (o : Option Cases) → open_cases (marks.cases d.pc) i.q ≡ o
+              → AllSolved
+                  (elim o [
+                    | none ↦
+                        one_step m rules marks clock stops (walk m rules marks clock stops k) d.pc d.code
+                          i.own i.spent i.q
+                    | some s ↦
+                        claiming clock.reach i.q.facts (one_of s (look Name.register i.q.regs s.reg))
+                          (each_case
+                            (one_step m rules marks clock stops (walk m rules marks clock stops k) d.pc
+                              d.code i.own i.spent)
+                            s i.q s.count)
+                  ])
+              → Then i.q.age
+          by_case none f solved = go_on i.q i.at i.agrees solved
+          by_case (some s) f solved =
+              let both =
+                    claiming_ok clock.reach ρ (sized i.base (omega (i.at, i.room))) i.q.facts i.agrees.facts
+                      (one_of s (look Name.register i.q.regs s.reg)) _ solved in
+              let (n, l, is) =
+                    one_of_ok ρ s (look Name.register i.q.regs s.reg) ((x (suc j)).reg s.reg) (small s.reg)
+                      (i.agrees.regs s.reg) (open_fits (marks.cases d.pc) i.q s f) both.0 in
+              go_on (in_case s n i.q) i.at (in_case_ok ρ s n i.q (x (suc j)) (notes_here j) i.agrees is)
+                (that_case _ s i.q s.count n l both.1)
+
+  -- An instruction takes no longer than its price.
+  not_longer :
+      (j : ℕ) → suc j < n → (i : Inv j) → Covered r (suc (suc j))
+      → (r (suc (suc j))).finish
+          ≤ (r (suc j)).finish
+              + price m rules marks clock stops (r (suc j)).pc (r (suc j)).code (r (suc (suc j))).code
+                  (r (suc (suc j))).pc
+  unfolding price Prompt
+  not_longer j l i cov =
+      omega
+        (follows.rule (suc j) l cov,
+          went_ok m rules marks clock stops (r (suc j)) (r (suc (suc j))).pc (r (suc (suc j))).code
+            (follows.way (suc j) l i.covered),
+          waits (accesses (r (suc j)).code) refl)
+    where
+      waits :
+          (b : Bool) → accesses (r (suc j)).code ≡ b
+          → (r (suc j)).waited ≤ cond b (marks.slow (r (suc j)).pc) 0
+      waits false e = omega (follows.waits (suc j) l i.covered e)
+      waits true e =
+          (carried_out j l i).0.prompt (prompt (suc j) l) (follows.waits (suc j) l i.covered)
+
+  -- A FUNCTION WITH A PROOF OF ITS OWN COMES BACK. What the return itself does:
+  record Returned (k : ℕ) (s : State) (f : Callee) : Type 0 where
+    pub there : (r (suc k)).pc ≡ s.reg 1 / 2 * 2
+    pub regs : Same f.keeps s (x (suc k))
+    pub spares : Spares f.parts s (x (suc k))
+
+  same_later :
+      (l : List ℕ) (s s' s'' : State) (v : ℕ) → one_of_these 0 l ≡ false
+      → ((a : ℕ) → s''.reg a ≡ put s' 0 v a) → Same l s s' → Same l s s''
+  unfolding Same one_of_these put
+  same_later [] s s' s'' v h put_ same = tt
+  same_later (a ∷ l) s s' s'' v h put_ same =
+      (rw (put_ a, not_zero h) same.0, same_later l s s' s'' v (rest h) put_ same.1)
+    where
+      not_zero : (eqb 0 a || one_of_these 0 l) ≡ false → eqb 0 a ≡ false
+      not_zero h = grind_qf
+      rest : (eqb 0 a || one_of_these 0 l) ≡ false → one_of_these 0 l ≡ false
+      rest h = grind_qf
+
+  returned :
+      (k : ℕ) → 0 < k → k < n → Covered r k → is_return (r k).code ≡ true → (s : State)
+      (f : Callee) → can_return f ≡ true → Same f.keeps s (x k) → Spares f.parts s (x k) → Returned k s f
+  unfolding Covered regs_after ram_after Does address get Spares can_return
+  returned k some_ kn cov back s f can regs spares =
+      let op : meaning (r k).pc (r k).code ≡ Op.jump_to 0 1 0 = a_return (r k).pc (r k).code back in
+      let e : suc (k - 1) ≡ k = omega in
+      let sup : supported (r k).code ≡ true = rw e at (cov (k - 1) omega) in
+      let one : (x k).reg 1 ≡ s.reg 1 = in_the_list 1 f.keeps s (x k) regs (has_one can) in
+      let small : (x k).reg 1 < 2 ^ 32 = computes.small k omega 1 in
+      let goes : (r (suc k)).pc ≡ ((x k).reg 1 + 0) % 2 ^ 32 / 2 * 2 = rw op at (computes.does k kn sup) in
+      record {
+        there = omega (goes, one, small);
+        regs = same_later f.keeps s (x k) (x (suc k)) _ (not_zero can) (rw op at (computes.regs k kn sup)) regs;
+        spares = λ b free. rw op at (computes.ram k kn sup b) ∙ spares b free;
+      }
+    where
+      has_one : {a b : Bool} → (a && not b) ≡ true → a ≡ true
+      has_one h = grind_qf
+      not_zero : {a b : Bool} → (a && not b) ≡ true → b ≡ false
+      not_zero h = grind_qf
+
+  -- The instruction after a jump: the jump itself never has to wait for the bus.
+  after_a_jump :
+      (k : ℕ) → k < n → Covered r k → Covered r (suc k) → always_jumps (r k).code ≡ true
+      → (r (suc k)).finish ≤ (r k).finish + first_one (r (suc k)).pc (r (suc k)).code
+  unfolding first_one
+  after_a_jump k l cov cov' jumps =
+      let no_wait = follows.waits k l cov (accesses_of_jump (r k).code jumps) in
+      let slowest = cost_after_jump (r k).code (r (suc k)).code (r (suc k)).pc (r k).jumped jumps in
+      omega (follows.rule k l cov', slowest, no_wait)
+
+  one_at_least : (pc c : ℕ) → 1 ≤ first_one pc c
+  unfolding first_one
+  one_at_least pc c = omega
+
+  numbers_there :
+      {rest : List Fact} (ρ : Name → ℕ) (q : Known) (s : State)
+      → ((a : ℕ) → s.reg a ≡ eval ρ (look Name.register q.regs a)) → (l : List (ℕ × ℕ))
+      → AllHold ρ (arrive_regs q (numbers l) rest) → Regs_at l s
+  unfolding arrive_regs numbers AllHold Holds equal passes subst eval Regs_at
+  numbers_there ρ q s is [] h = tt
+  numbers_there ρ q s is (p ∷ l) h = (same (is p.0) h.0, numbers_there ρ q s is l h.1)
+    where
+      same : {a b c : ℕ} → a ≡ b → eqb b c ≡ true → a ≡ c
+      same e f = grind_qf
+
+  -- Then the counting goes on at the stop.
+  came_back :
+      (j : ℕ) (i : Inv j) → suc j + left_over i ≤ n → (q : Known) → suc j ≡ i.base + q.age
+      → Agrees (names_here i.base) q (x (suc (suc j))) (notes_here (suc j)) → Leaves (suc j) (suc (suc j))
+      → (f : Callee) (s : Stop)
+      → Skipped m rules marks clock stops fuel (r (suc j)).code (r (suc (suc j))).pc q f s
+      → (c : ℕ) → fetch m s.at ≡ some c
+      → (supported c && (lasting f s && all_in clock.parts f.parts)) ≡ true
+      → AllHold (names_here i.base) (arrive q (needs f)) → AllHold (names_here i.base) (arrive q s.known)
+      → worth (names_here i.base)
+            (both (later_by (i.spent + first_one s.at c) (from_here q) (later_by 0 as_registers f.most))
+              (later_by 0 (from_here q) s.most))
+          ≤ all_of_it i
+      → Step j i
+  unfolding now names_now needs starting left_over Leaves Spares lasting lasts look eval worth arrive_regs arrive
+  came_back j i long q at agrees quiet f s sk c e fine h1 h2 fits =
+      let (_, lasting_, inside_) =
+            all_three {a = supported c} {b = lasting f s} {c = all_in clock.parts f.parts} fine in
+      let room : suc j < n = omega (i.some_left, long) in
+      let at_call = known (needs f) h1 in
+      let at_stop_ = known s.known h2 in
+      let most : ℕ = f.most.base + total N (moved as_registers f.most.times) in
+      let same_most : worth N (later_by 0 as_registers f.most) ≡ most = unfold worth later_by in omega in
+      let first = later_by_ok ρ N (from_here q) names_same (i.spent + first_one s.at c) (later_by 0 as_registers f.most) in
+      let second = later_by_ok ρ N (from_here q) names_same 0 s.most in
+      let sum = both_worth ρ (later_by (i.spent + first_one s.at c) (from_here q) (later_by 0 as_registers f.most))
+            (later_by 0 (from_here q) s.most) in
+      let all : i.spent + first_one s.at c + most + worth N s.most ≤ all_of_it i = omega (fits, first, second, sum, same_most) in
+      let (k, after, before, back, cov, regs, spares, soon) =
+            comes_back m marks.patience rules r x got given start n follows computes prompt (suc j) (omega room)
+              i.covered (unfold Covered in i.covered j omega) sk.jumps f sk.returns (sym sk.there)
+              (regs_there f.regs h1) at_call.ram at_call.facts most refl (omega (all, long, i.some_left)) in
+      let one = one_at_least s.at c in
+      let room' : k < n = omega (all, long, before, i.some_left, one) in
+      let (good_first, rest1) = two' {a = can_return f && only_regs f s.known.regs} lasting_ in
+      let (can, good_regs) = two' {a = can_return f} good_first in
+      let ret : Returned k X f = returned k (omega after) room' cov back X f can regs spares in
+      let link : X.reg 1 ≡ sk.from_ = rw sk.link at (agrees.regs 1) in
+      let there : s.at ≡ (r (suc k)).pc = omega (sk.back, ret.there, link) in
+      let (good_mem, rest2) = two' {a = only_mem f s.known.mem} rest1 in
+      let (good_facts, good_times) = two' {a = only_facts f s.known.facts} rest2 in
+      let same = names_last f k sk.some_calls ret.regs ret.spares in
+      let agrees' : Agrees (names_here k) (starting s.known) (x (suc k)) (notes_here k) = record {
+            regs = λ a.
+              regs_last f N (names_here k) same X (x (suc k)) ret.regs ret.spares (λ a. refl) a s.known.regs
+                good_regs (at_stop_.regs a);
+            ram =
+              mem_last f N (names_here k) same X (x (suc k)) ret.regs ret.spares s.known.mem good_mem
+                at_stop_.ram;
+            facts = facts_last f N (names_here k) same s.known.facts good_facts at_stop_.facts;
+            noted = λ a. refl;
+          } in
+      let (i', zero_, all') = at_stop k s room' cov there sk.solved (follows.code k room' cov) agrees' in
+      let same_time = times_last f N (names_here k) same s.most.times good_times in
+      let code : (r (suc k)).code ≡ c = follows.code k room' cov c (rw there at e) in
+      let quick = rw (code, ← there) at (after_a_jump k room' cov i'.covered (return_jumps (r k).code back)) in
+      Step.beyond k after i' (λ b free. ret.spares b (apart_too clock.parts f.parts inside_ b free) ∙ quiet b free)
+        (omega (quick, soon, all, zero_, all', same_time)) sk.some_calls
+    where
+      ρ : Name → ℕ
+      ρ = names_here i.base
+      N : Name → ℕ
+      N = names_here (suc j)
+      X : State
+      X = x (suc (suc j))
+      two' : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+      two' h = grind_qf
+      -- What the names stand for that last.
+      names_last :
+          (f : Callee) (k : ℕ) → (clock.calls ≡ [] → ⊥) → Same f.keeps X (x (suc k))
+          → Spares f.parts X (x (suc k)) → (y : Name) → lasts f y ≡ true → names_here k y ≡ N y
+      names_last f k some_ regs spares (Name.register a) h = in_the_list a f.keeps X (x (suc k)) regs h
+      names_last f k some_ regs spares (Name.loaded l) h = absurd grind_qf
+      names_last f k some_ regs spares (Name.given l) h = refl
+      names_last f k some_ regs spares (Name.noted a) h = by_still still
+        where
+          by_still :
+              (clock.calls ≡ []) ⊎ ((j a : ℕ) → notes_here j a ≡ start a)
+              → notes_here k a ≡ notes_here (suc j) a
+          by_still (inl none_) = absurd (some_ none_)
+          by_still (inr stay) = stay k a ∙ sym (stay (suc j) a)
+      names_last f k some_ regs spares (Name.held l i a) h =
+          let (zero_, free) = two' {a = eqb i 0} h in
+          let is : i ≡ 0 = grind_qf in
+          let e : suc (k + i) ≡ suc k = omega is in
+          let e' : suc (suc j + i) ≡ suc (suc j) = omega is in
+          rw (e, e') (bytes_left f.parts X (x (suc k)) spares l a free)
+      all_three :
+          {a b c : Bool} → (a && (b && c)) ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true)
+      all_three h = grind_qf
+      names_same : (y : Name) → N y ≡ eval ρ (from_here q y)
+      names_same = here_ok rules r x got given start (suc j) i.base q at agrees
+      known : (l : Known) → AllHold ρ (arrive q l) → Agrees N (starting l) X (notes_here (suc j))
+      known l h =
+          arrives ρ N q names_same l X (notes_here (suc j)) (λ a. refl) (λ i. refl)
+            (held_ok rules r x got given start (suc j) i.base q at agrees) agrees h
+      regs_there :
+          {rest : List Fact} (l : List (ℕ × ℕ)) → AllHold ρ (arrive_regs q (numbers l) rest) → Regs_at l X
+      regs_there l h = numbers_there ρ q X agrees.regs l h
+
+  step : (j : ℕ) → suc j < n → (i : Inv j) → (clock.calls ≡ []) ⊎ (suc j + left_over i ≤ n) → Step j i
+  unfolding come come_to Fits over
+  step j l i long =
+      let (_, quiet, k, w, (there, older, agrees), solved) = carried_out j l i in
+      by_skip k w quiet older agrees (skips m rules marks clock stops (r (suc j)).code to w.1) refl
+        (rw there at solved)
+    where
+      ρ : Name → ℕ
+      ρ = names_here i.base
+      z : Sized ρ
+      z = sized i.base (omega (i.at, i.room))
+      to : ℕ
+      to = (r (suc (suc j))).pc
+      next : ℕ
+      next = (r (suc (suc j))).code
+      by_fetch :
+          (k : ℕ) (w : ℕ × Known) → Leaves (suc j) (suc (suc j)) → w.1.age ≡ suc i.q.age
+          → Agrees ρ w.1 (x (suc (suc j))) (notes_here (suc j)) → (o : Option ℕ)
+          → fetch m to ≡ o
+          → AllSolved
+              (elim o [
+                | none ↦ impossible clock.reach w.1
+                | some c ↦
+                    cond (supported c)
+                      (cond (clock.goal to c && not (clock.skip w.1))
+                        (claiming clock.reach w.1.facts (given_back w.1 clock.back)
+                          (in_time clock.reach w.1.facts
+                            (cycles
+                              (i.spent
+                                + price m rules marks clock stops (r (suc j)).pc (r (suc j)).code c to))
+                            i.own
+                            (after_goal m rules marks clock stops (walk m rules marks clock stops k) to c
+                              w.1 clock.again)))
+                        (before_goal m rules marks clock stops (walk m rules marks clock stops k) to c w.1
+                          i.own
+                          (i.spent + price m rules marks clock stops (r (suc j)).pc (r (suc j)).code c to)))
+                      (impossible clock.reach w.1)
+              ])
+          → Step j i
+      by_fetch k w quiet older agrees none f solved = absurd (impossible_ok clock.reach ρ z w.1 agrees.facts solved)
+      by_fetch k w quiet older agrees (some c) f solved =
+          by_support (supported next) refl (rw (← code c f) at solved)
+        where
+          code : (c : ℕ) → fetch m to ≡ some c → next ≡ c
+          code = follows.code (suc j) l i.covered
+          now_ : ℕ
+          now_ = i.spent + price m rules marks clock stops (r (suc j)).pc (r (suc j)).code next to
+          at_ : suc j ≡ i.base + w.1.age
+          at_ = omega (i.at, older)
+          here : supported next ≡ true → Here (suc j) i.base w.1
+          here sup = record {
+            at = at_; room = omega l; before = i.covered; covered = sup; code = code; agrees = agrees;
+          }
+          fast : supported next ≡ true
+              → (r (suc (suc j))).finish + i.spent ≤ (r (suc j)).finish + now_
+          fast sup = omega (not_longer j l i (more r i.covered sup))
+          by_goal :
+              (sup : supported next ≡ true) (b : Bool) → (clock.goal to next && not (clock.skip w.1)) ≡ b
+              → AllSolved
+                  (cond b
+                    (claiming clock.reach w.1.facts (given_back w.1 clock.back)
+                      (in_time clock.reach w.1.facts (cycles now_) i.own
+                        (after_goal m rules marks clock stops (walk m rules marks clock stops k) to next w.1
+                          clock.again)))
+                    (before_goal m rules marks clock stops (walk m rules marks clock stops k) to next w.1
+                      i.own now_))
+              → Step j i
+          by_goal sup true g solved =
+              let first = claiming_ok clock.reach ρ z w.1.facts agrees.facts (given_back w.1 clock.back) _ solved in
+              let both = in_time_ok clock.reach ρ z w.1.facts agrees.facts (cycles now_) i.own _ first.1 in
+              Step.goal (this_one (clock.goal to next) (not (clock.skip w.1)) g)
+                (given_back_ok ρ (suc j) w.1 agrees clock.back first.0) (more r i.covered sup) quiet
+                (unfold worth cycles total in omega (fast sup, both.0))
+                (goal_or_end (suc j) i.base k w.1 (here sup) clock.again both.1)
+          by_goal sup false g solved =
+              let (i', enough) =
+                    not_yet (suc j) i.base k now_ w.1 i.own (here sup)
+                      (λ a e. omega (i.within a e)) solved in
+              Step.onwards i' quiet (omega (fast sup, enough))
+          by_support :
+              (b : Bool) → supported next ≡ b
+              → AllSolved
+                  (cond b
+                    (cond (clock.goal to next && not (clock.skip w.1))
+                      (claiming clock.reach w.1.facts (given_back w.1 clock.back)
+                        (in_time clock.reach w.1.facts (cycles now_) i.own
+                          (after_goal m rules marks clock stops (walk m rules marks clock stops k) to next
+                            w.1 clock.again)))
+                      (before_goal m rules marks clock stops (walk m rules marks clock stops k) to next w.1
+                        i.own now_))
+                    (impossible clock.reach w.1))
+              → Step j i
+          by_support false sup solved = absurd (impossible_ok clock.reach ρ z w.1 agrees.facts solved)
+          by_support true sup solved =
+              by_goal sup (clock.goal to next && not (clock.skip w.1)) refl solved
+      -- A call that is followed no further.
+      by_over :
+          (w : ℕ × Known) (f : Callee) (s : Stop) → Leaves (suc j) (suc (suc j)) → w.1.age ≡ suc i.q.age
+          → Agrees ρ w.1 (x (suc (suc j))) (notes_here (suc j))
+          → Skipped m rules marks clock stops fuel (r (suc j)).code to w.1 f s → suc j + left_over i ≤ n
+          → (o : Option ℕ) → fetch m s.at ≡ o
+          → AllSolved
+              (elim o [
+                | none ↦ impossible clock.reach w.1
+                | some c ↦
+                    cond (supported c && (lasting f s && all_in clock.parts f.parts))
+                      (claiming clock.reach w.1.facts (arrive w.1 (needs f))
+                        (claiming clock.reach w.1.facts (arrive w.1 s.known)
+                          (in_time clock.reach w.1.facts
+                            (both
+                              (later_by (i.spent + first_one s.at c) (from_here w.1)
+                                (later_by 0 as_registers f.most))
+                              (later_by 0 (from_here w.1) s.most))
+                            i.own [])))
+                      (impossible clock.reach w.1)
+              ])
+          → Step j i
+      by_over w f s quiet older agrees sk long none e solved =
+          absurd (impossible_ok clock.reach ρ z w.1 agrees.facts solved)
+      by_over w f s quiet older agrees sk long (some c) e solved =
+          by_fine (supported c && (lasting f s && all_in clock.parts f.parts)) refl solved
+        where
+          by_fine :
+              (b : Bool) → (supported c && (lasting f s && all_in clock.parts f.parts)) ≡ b
+              → AllSolved
+                  (cond b
+                    (claiming clock.reach w.1.facts (arrive w.1 (needs f))
+                      (claiming clock.reach w.1.facts (arrive w.1 s.known)
+                        (in_time clock.reach w.1.facts
+                          (both
+                            (later_by (i.spent + first_one s.at c) (from_here w.1)
+                              (later_by 0 as_registers f.most))
+                            (later_by 0 (from_here w.1) s.most))
+                          i.own [])))
+                    (impossible clock.reach w.1))
+              → Step j i
+          by_fine false b solved = absurd (impossible_ok clock.reach ρ z w.1 agrees.facts solved)
+          by_fine true b solved =
+              let first =
+                    claiming_ok clock.reach ρ z w.1.facts agrees.facts (arrive w.1 (needs f)) _ solved in
+              let then =
+                    claiming_ok clock.reach ρ z w.1.facts agrees.facts (arrive w.1 s.known) _ first.1 in
+              let soon = in_time_ok clock.reach ρ z w.1.facts agrees.facts _ i.own [] then.1 in
+              came_back j i long w.1 (omega (i.at, older)) agrees quiet f s sk c e b first.0 then.0 soon.0
+      by_skip :
+          (k : ℕ) (w : ℕ × Known) → Leaves (suc j) (suc (suc j)) → w.1.age ≡ suc i.q.age
+          → Agrees ρ w.1 (x (suc (suc j))) (notes_here (suc j)) → (o : Option (Callee × Stop))
+          → skips m rules marks clock stops (r (suc j)).code to w.1 ≡ o
+          → AllSolved
+              (elim o [
+                | none ↦
+                    come_to m rules marks clock stops (walk m rules marks clock stops k) (r (suc j)).pc
+                      (r (suc j)).code i.own i.spent (to, w.1)
+                | some p ↦ over m rules marks clock stops i.own i.spent w.1 p.0 p.1
+              ])
+          → Step j i
+      by_skip k w quiet older agrees none e solved =
+          by_fetch k w quiet older agrees (fetch m to) refl solved
+      by_skip k w quiet older agrees (some p) e solved =
+          let sk = skipped m rules marks clock stops fuel proved todo (r (suc j)).code to w.1 p e in
+          by_long sk long
+        where
+          by_long :
+              Skipped m rules marks clock stops fuel (r (suc j)).code to w.1 p.0 p.1
+              → (clock.calls ≡ []) ⊎ (suc j + left_over i ≤ n) → Step j i
+          by_long sk (inl none_) = absurd (sk.some_calls none_)
+          by_long sk (inr long) =
+              by_over w p.0 p.1 quiet older agrees sk long (fetch m p.1.at) refl solved
+
+  unfoldable pub Given_back : ℕ → Type 0
+  Given_back zero = Unit
+  Given_back (suc j) = Back j clock.back
+
+  -- Every instruction takes at least one cycle.
+  time_passes : (i d : ℕ) → i + d ≤ n → (r i).finish + d ≤ (r (i + d)).finish
+  time_passes i zero l = let e : i + 0 ≡ i = omega in rw e omega
+  time_passes i (suc d) l =
+      let e : i + suc d ≡ suc (i + d) = omega in
+      rw e (omega (time_passes i d omega, follows.later (i + d) omega))
+
+  -- THE GOAL IS REACHED. After the instruction number `i`, within `t` cycles; and since the state number `s`,
+  -- memory has changed only in the parts where the program may change it:
+  unfoldable pub Within : ℕ → ℕ → ℕ → Type 0
+  Within s i t =
+      (k : ℕ)
+      × (i < k)
+      × (k ≤ i + t)
+      × (clock.goal (r k).pc (r k).code ≡ true)
+      × ((r k).finish ≤ (r i).finish + t)
+      × Given_back k
+      × Covered r k
+      × Leaves s k
+
+  reached :
+      (d j : ℕ) (i : Inv j) → left_over i ≤ d → suc j + left_over i ≤ n
+      → Within (suc j) (suc j) (left_over i)
+  unfolding left_over Within Given_back Leaves
+  reached zero j i short long = absurd (omega (i.some_left, short))
+  reached (suc d) j i short long = go (step j (omega (i.some_left, long)) i (inr long)) (reached d)
+    where
+      l : suc j < n
+      l = omega (i.some_left, long)
+      go :
+          Step j i
+          → ((j : ℕ) (i : Inv j) → left_over i ≤ d → suc j + left_over i ≤ n
+              → Within (suc j) (suc j) (left_over i))
+          → Within (suc j) (suc j) (left_over i)
+      go (Step.goal g back cov quiet soon_ _) later = (
+        suc (suc j), omega, omega (i.some_left), g, omega (i.some_left, soon_), back, cov, quiet,
+      )
+      go (Step.onwards k quiet soon_) later =
+          let grows : (r (suc j)).finish < (r (suc (suc j))).finish = follows.later (suc j) l in
+          let less : suc (left_over k) ≤ left_over i = omega (grows, soon_, i.some_left, k.some_left) in
+          let (e, after, before, there, then, back, cov, still_) =
+                later (suc j) k (omega (less, short)) (omega (less, long)) in
+          (e, omega after, omega (before, less), there, omega (then, soon_, i.some_left, k.some_left),
+            back, cov, λ b free. still_ b free ∙ quiet b free)
+      go (Step.beyond e far k quiet soon_ _) later =
+          let ends : suc j + (e - j) ≡ suc e = omega far in
+          let grows : (r (suc j)).finish + (e - j) ≤ (r (suc e)).finish =
+                rw ends at (time_passes (suc j) (e - j) (omega (k.room, far))) in
+          let less : (e - j) + left_over k ≤ left_over i = omega (grows, soon_, i.some_left, k.some_left) in
+          let (g, after, before, there, then, back, cov, still_) =
+                later e k (omega (less, short, far)) (omega (less, long, far)) in
+          (g, omega (after, far), omega (before, less, far), there,
+            omega (then, soon_, i.some_left, k.some_left), back, cov, λ b free. still_ b free ∙ quiet b free)
+
+  within_more : (s i t t' : ℕ) → t ≤ t' → Within s i t → Within s i t'
+  unfolding Within
+  within_more s i t t' l (k, after, before, there, then, back, cov, quiet) =
+      (k, after, omega (before, l), there, omega (then, l), back, cov, quiet)
+
+  -- THE FIRST STOP is where the run begins, with a jump, and what is said to be true there is true. It
+  -- need not be among the others.
+  mod _ (first : Stop) (todo_first : AllSolved (for_stop m rules marks clock stops fuel first))
+      (at_first : first.at ≡ (r 1).pc)
+      (true_there : Agrees (names_here 0) (starting first.known) (x 1) start) where
+    begins : 0 < n → (i : Inv 0) × (i.spent ≡ 0) × (all_of_it i ≡ worth (names_here 0) first.most)
+    unfolding Covered watch
+    begins l =
+        at_stop 0 first l (λ i none_. absurd omega) at_first todo_first
+          (follows.code 0 l (λ i none_. absurd omega)) true_there
+
+    -- The first instruction comes after a jump, and that never has to wait for the bus.
+    at_the_jump : 0 < n → (r 1).finish ≤ (r 0).finish + first_one (r 1).pc (r 1).code
+    unfolding Covered
+    at_the_jump l = after_a_jump 0 l (λ j k. absurd omega) (begins l).0.covered follows.begins.1
+
+    -- FROM THE JUMP that led there to the goal.
+    pub from_the_jump :
+        (t : ℕ) → first_one (r 1).pc (r 1).code + worth (names_here 0) first.most ≤ t → t ≤ n
+        → Within 1 0 t
+    unfolding Within left_over
+    from_the_jump t fits long =
+        let l : 0 < n = omega (one_at_least (r 1).pc (r 1).code, fits, long) in
+        let (i, zero_, all) = begins l in
+        let (k, after, before, there, then, back, cov, quiet) =
+              reached (left_over i) 0 i omega
+                (omega (one_at_least (r 1).pc (r 1).code, fits, long, zero_, all)) in
+        (k, omega after, omega (one_at_least (r 1).pc (r 1).code, before, fits, zero_, all), there,
+          omega (at_the_jump l, then, fits, zero_, all), back, cov, quiet)
+
+    -- AGAIN AND AGAIN, if the program goes on after a goal, and every call is followed.
+    mod _ (a : ℕ) (goes_on : clock.again ≡ some a) (every_call : clock.calls ≡ []) where
+      always : (j : ℕ) → suc j ≤ n → Inv j
+      always zero l = (begins l).0
+      always (suc j) l = go (always j omega) (step j l (always j omega) (inl every_call))
+        where
+          go : (i : Inv j) → Step j i → Inv (suc j)
+          go i (Step.goal _ _ _ _ _ next) = next a goes_on
+          go i (Step.onwards k _ _) = k
+          go i (Step.beyond _ _ _ _ _ some_) = absurd (some_ every_call)
+
+      pub right_all : (j : ℕ) → suc j < n → Rightly j
+      right_all j l = (carried_out j l (always j omega)).0
+
+      pub covered_all : (j : ℕ) → suc j ≤ n → Covered r (suc j)
+      covered_all j l = (always j l).covered
+
+      pub again_and_again : (j : ℕ) → suc j + a ≤ n → Within (suc j) (suc j) a
+      unfolding left_over
+      again_and_again j long =
+          let i = always j omega in
+          let short = i.within a goes_on in
+          within_more (suc j) (suc j) (left_over i) a (omega short)
+            (reached (left_over i) j i omega (omega (short, long)))
+
+      pub from_there :
+          (j b : ℕ) → clock.anew (r (suc j)).pc ≡ some b → 0 < b → suc j + b ≤ n
+          → Within (suc j) (suc j) b
+      unfolding left_over
+      from_there j b here some_ long =
+          let i = always j omega in
+          let short = i.close b here in
+          within_more (suc j) (suc j) (left_over i) b (omega short)
+            (reached (left_over i) j i omega (omega (short, long)))

@@ -1,0 +1,25 @@
+# Puts page/ online: https://egehazar.github.io/always-on-time/
+name: page
+on:
+  push:
+    branches: [main]
+    paths: ["page/**", ".github/workflows/page.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: page
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: page
+      - id: page
+        uses: actions/deploy-pages@v5

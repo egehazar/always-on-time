@@ -1,0 +1,87 @@
+-- How many binary digits a number has, and that half of it has one less. By that, a binary search is on time:
+-- the part in which it still looks is halved in every round.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.Nat use div-eq_of_lt, div-eq_of_lt-le, pow-suc
+from ontime.Meaning use every_bit, from_left
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+unfoldable pub binary_digits : ℕ → ℕ
+binary_digits a = 32 - from_left every_bit a
+
+-- `n` numbers, from `k` on.
+unfoldable counted : ℕ → ℕ → List ℕ
+counted zero k = []
+counted (suc n) k = k ∷ counted n (suc k)
+
+-- The highest digit of a number below 2^(n+1): 0 if the number is below 2^n, or else 1.
+is_0 : (a n : ℕ) → a < 2 ^ n → a / 2 ^ n ≡ 0
+is_0 a n h = div-eq_of_lt h
+
+is_1 : (a n : ℕ) → 2 ^ n ≤ a → a < 2 ^ suc n → a / 2 ^ n ≡ 1
+is_1 a n h k = div-eq_of_lt-le (2 ^ n) (omega h) (let twice = pow-suc 2 n in omega (k, twice))
+
+-- The zeros in front of a smaller number are as many, or more;
+no_less : (n k a b : ℕ) → n + k ≡ 32 → a < 2 ^ n → b ≤ a → from_left (counted n k) a ≤ from_left (counted n k) b
+unfolding counted from_left
+no_less zero k a b e h i = omega
+no_less (suc n) k a b e h i =
+    go (ltb a (2 ^ n)) refl (λ s. no_less n (suc k) a b (omega e) s i)
+  where
+    here : 31 - k ≡ n
+    here = omega e
+    go : (c : Bool) → ltb a (2 ^ n) ≡ c
+      → (a < 2 ^ n → from_left (counted n (suc k)) a ≤ from_left (counted n (suc k)) b)
+      → from_left (counted (suc n) k) a ≤ from_left (counted (suc n) k) b
+    go true s later =
+        let low : a < 2 ^ n = grind_qf (s) in
+        let l = later low in
+        rw (here, is_0 a n low, is_0 b n (omega (low, i))) (omega l)
+    go false s later =
+        rw (here, is_1 a n (grind_qf (s)) h) omega
+
+-- and in front of a half there is one more.
+one_more : (n k a b : ℕ) → n + k ≡ 32 → a < 2 ^ n → 1 ≤ a → b ≤ a / 2
+  → 1 + from_left (counted n k) a ≤ from_left (counted n k) b
+unfolding counted from_left
+one_more zero k a b e h j i = omega (h, j)
+one_more (suc n) k a b e h j i =
+    go (ltb a (2 ^ n)) refl (λ s. one_more n (suc k) a b (omega e) s j i)
+  where
+    here : 31 - k ≡ n
+    here = omega e
+    small : b < 2 ^ n
+    small = let twice = pow-suc 2 n in omega (h, i, twice)
+    go : (c : Bool) → ltb a (2 ^ n) ≡ c
+      → (a < 2 ^ n → 1 + from_left (counted n (suc k)) a ≤ from_left (counted n (suc k)) b)
+      → 1 + from_left (counted (suc n) k) a ≤ from_left (counted (suc n) k) b
+    go true s later =
+        let low : a < 2 ^ n = grind_qf (s) in
+        let l = later low in
+        rw (here, is_0 a n low, is_0 b n small) (omega l)
+    go false s later =
+        rw (here, is_1 a n (grind_qf (s)) h, is_0 b n small) omega
+
+few : (n k a : ℕ) → from_left (counted n k) a ≤ n
+unfolding counted from_left
+few zero k a = omega
+few (suc n) k a = go (eqb (a / 2 ^ (31 - k) % 2) 0) (few n (suc k) a)
+  where
+    go : (c : Bool) → from_left (counted n (suc k)) a ≤ n → cond c (1 + from_left (counted n (suc k)) a) 0 ≤ suc n
+    go true later = omega
+    go false later = omega
+
+all_32 : every_bit ≡ counted 32 0
+unfolding counted every_bit
+all_32 = refl
+
+pub smaller : (a b : ℕ) → a < 2 ^ 32 → b ≤ a → from_left every_bit a ≤ from_left every_bit b
+smaller a b h i = rw (all_32) (no_less 32 0 a b refl h i)
+
+pub halved : (a b : ℕ) → a < 2 ^ 32 → 1 ≤ a → b ≤ a / 2 → 1 + from_left every_bit a ≤ from_left every_bit b
+halved a b h j i = rw (all_32) (one_more 32 0 a b refl h j i)
+
+pub up_to_32 : (a : ℕ) → from_left every_bit a ≤ 32
+up_to_32 a = rw (all_32) (few 32 0 a)

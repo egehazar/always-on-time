@@ -1,0 +1,68 @@
+-- The watcher: somebody who follows a run from outside, sees what the program reads from the devices and
+-- what it writes to them, and works out from the rules what it should have written.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from native.Bool use eqb
+from ontime.Meaning use Op, meaning
+from ontime.Rule use Done
+from ontime.Runs use State, address, bytes, inside
+from ontime.Symbolic use Name, Rules, Val, eval
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What the names in the rules stand for at an instruction. `later k` is what the k-th instruction from
+-- here on loads, and `ram k` is memory before it; so `later 0` is what this one loads.
+unfoldable pub names_now : State → (ℕ → ℕ) → (ℕ → ℕ → ℕ) → (ℕ → ℕ) → (ℕ → ℕ) → Name → ℕ
+names_now s later ram given notes (Name.register a) = s.reg a
+names_now s later ram given notes (Name.loaded k) = later k
+names_now s later ram given notes (Name.given k) = given k
+names_now s later ram given notes (Name.noted j) = notes j
+names_now s later ram given notes (Name.held n k a) = bytes (ram k) n a
+
+unfoldable pub update : (Name → ℕ) → List (ℕ × Val) → (ℕ → ℕ) → ℕ → ℕ
+update now [] notes j = notes j
+update now (p ∷ rest) notes j = cond (eqb p.0 j) (eval now p.1) (update now rest notes j)
+
+unfoldable pub notes_after : Rules → Op → State → (Name → ℕ) → (ℕ → ℕ) → ℕ → ℕ
+notes_after rules (Op.load rd n as_ base offset) s now notes j =
+    cond (inside n (address s base offset)) (notes j)
+      (elim (rules.reads (address s base offset)) [ none ↦ notes j | some l ↦ update now l notes j ])
+notes_after rules (Op.store n base offset from_) s now notes j =
+    cond (inside n (address s base offset)) (notes j)
+      (elim (rules.writes (address s base offset)) [
+        | none ↦ notes j
+        | some rule ↦ update now rule.1 notes j
+      ])
+notes_after rules (Op.compute rd f a b) s now notes j = notes j
+notes_after rules (Op.branch t if_ a b) s now notes j = notes j
+notes_after rules (Op.jump rd) s now notes j = notes j
+notes_after rules (Op.jump_to rd base offset) s now notes j = notes j
+notes_after rules Op.unknown s now notes j = notes j
+
+mod _ (rules : Rules) (r : ℕ → Done) (x : ℕ → State) (got : ℕ → ℕ) (given start : ℕ → ℕ) where
+  -- What is noted before the instruction number `suc i`,
+  unfoldable pub watch : ℕ → ℕ → ℕ
+  watch zero = start
+  watch (suc i) =
+      notes_after rules (meaning (r (suc i)).pc (r (suc i)).code) (x (suc i))
+        (names_now (x (suc i)) (λ k. got (suc (i + k))) (λ k. (x (suc (i + k))).ram) given (watch i))
+        (watch i)
+
+  -- and what the names stand for there.
+  unfoldable pub now : ℕ → Name → ℕ
+  now i =
+      names_now (x (suc i)) (λ k. got (suc (i + k))) (λ k. (x (suc (i + k))).ram) given (watch i)
+
+-- What was written is what the rules say.
+unfoldable pub AllRight : (Name → ℕ) → ℕ → List Val → Type 0
+AllRight ρ v [] = Unit
+AllRight ρ v (e ∷ rest) = (v ≡ eval ρ e) × AllRight ρ v rest
+
+unfoldable pub Obeys : (Name → ℕ) → ℕ → Option (List Val × List (ℕ × Val)) → Type 0
+Obeys ρ v none = ⊥
+Obeys ρ v (some rule) = AllRight ρ v rule.0
+
+unfoldable pub Named : Option (List (ℕ × Val)) → Type 0
+Named none = ⊥
+Named (some l) = Unit

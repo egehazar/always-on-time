@@ -1,0 +1,706 @@
+-- The proof of the last claim in Claim.antt: runs of the chip as they are described there really exist,
+-- whatever is in the registers and in memory at the start, and whatever the devices answer. Here is a
+-- model machine that carries them out; it is built from the same definitions as the claims.
+from Prim.Native.Nat use suc, zero, ℕ, bit_and, bit_or, bit_xor, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_laws, bit_not, bit_or-eq-add, digit_laws, eq_of_test_bit-eq
+from native.Bool use eqb, leb, ltb
+from native.Nat use mod-eq_of_lt, mod-le, mul-le-mul_left, pow-le-pow_right, pow-suc
+from ontime.Claim use controller, Reads_at, RunsExist
+from ontime.Digits use up_to_32
+from ontime.GuardRight use patience
+from ontime.Instr use
+    always_jumps, covers_1, distance, field, jumps_by_register, may_jump, supported
+from ontime.Meaning use
+    Arg, Fun, Op, Test, apply, by_places, does, extend, filled, find, from_right, meaning, meaning_0,
+    meaning_1, meaning_2, meaning_wide, negative, ones, every_bit, signed, two_registers, with_number, without_sign
+from ontime.Rule use Done, Follows, Goes, Memory, cost, fetch, names, on
+from ontime.Runs use
+    Computes, Does, Prompt, Reads, State, Waits, address, arg, bytes, get, inside, put, ram_after, regs_after,
+    takes
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌, ◌∙◌
+
+-- EVERY RESULT HAS 32 BITS.
+either : (c : Bool) {x y : ℕ} → x < 2 ^ 32 → y < 2 ^ 32 → cond c x y < 2 ^ 32
+either true h k = h
+either false h k = k
+
+bits_and : (a b : ℕ) → a < 2 ^ 32 → bit_and a b < 2 ^ 32
+bits_and a b h = grind bit_laws
+
+bits_or : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → bit_or a b < 2 ^ 32
+bits_or a b h k = grind bit_laws
+
+bits_xor : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → bit_xor a b < 2 ^ 32
+bits_xor a b h k = grind bit_laws
+
+bits_not : (a : ℕ) → bit_not 32 a < 2 ^ 32
+bits_not a = grind bit_laws
+
+less : (a n : ℕ) → a / n ≤ a
+less a n = omega
+
+extended : (n a : ℕ) → (n ≡ 8) ⊎ ((n ≡ 16) ⊎ ((n ≡ 12) ⊎ ((n ≡ 10) ⊎ (n ≡ 6)))) → extend n a < 2 ^ 32
+unfolding extend
+extended n a h = grind_qf
+
+product : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → a * b / 2 ^ 32 < 2 ^ 32
+product a b h k = let at_most : a * b ≤ a * 2 ^ 32 = mul-le-mul_left a (omega) in omega
+
+one : (k : ℕ) → k < 32 → 2 ^ k < 2 ^ 32
+one k h = let at_most : 2 ^ k ≤ 2 ^ 31 = pow-le-pow_right omega {j = 31} omega in omega
+
+left_right : (a k : ℕ) → a < 2 ^ 32 → k < 32 → a * 2 ^ k % 2 ^ 32 + a / 2 ^ (32 - k) < 2 ^ 32
+left_right a k h i =
+    let apart : bit_and (a * 2 ^ k % 2 ^ 32) (a / 2 ^ (32 - k)) ≡ 0 =
+        rw (← mod-eq_of_lt h) (eq_of_test_bit-eq _ _ λ j. simp digit_laws grind_qf) in
+    rw (← bit_or-eq-add _ _ apart) (bits_or _ _ omega (let l = less a (2 ^ (32 - k)) in omega))
+
+right_left : (a k : ℕ) → a < 2 ^ 32 → k < 32 → a / 2 ^ k + a * 2 ^ (32 - k) % 2 ^ 32 < 2 ^ 32
+right_left a k h i =
+    let apart : bit_and (a / 2 ^ k) (a * 2 ^ (32 - k) % 2 ^ 32) ≡ 0 =
+        rw (← mod-eq_of_lt h) (eq_of_test_bit-eq _ _ λ j. simp digit_laws grind_qf) in
+    rw (← bit_or-eq-add _ _ apart) (bits_or _ _ (let l = less a (2 ^ k) in omega) omega)
+
+-- How many bits there are to count.
+count : List ℕ → ℕ
+count [] = 0
+count (k ∷ rest) = suc (count rest)
+
+right_few : (l : List ℕ) (a : ℕ) → from_right l a ≤ count l
+unfolding from_right count
+right_few [] a = omega
+right_few (k ∷ rest) a = let later = right_few rest a in go (eqb (a / 2 ^ k % 2) 0) later
+  where
+    go : (c : Bool) → from_right rest a ≤ count rest → cond c (1 + from_right rest a) 0 ≤ suc (count rest)
+    go true later = omega
+    go false later = omega
+
+ones_few : (l : List ℕ) (a : ℕ) → ones l a ≤ count l
+unfolding ones count
+ones_few [] a = omega
+ones_few (k ∷ rest) a = let later = ones_few rest a in omega
+
+to_count : count every_bit ≤ 32
+unfolding count every_bit
+to_count = omega
+
+without_small : (a : ℕ) → a < 2 ^ 32 → without_sign a < 2 ^ 32
+unfolding without_sign
+without_small a h = grind_qf
+
+negative_small : (a : ℕ) → negative a < 2 ^ 32
+unfolding negative
+negative_small a = omega
+
+filled_small : (a : ℕ) → filled a ≤ 255
+unfolding filled
+filled_small a = go (eqb (a % 2 ^ 8) 0)
+  where
+    go : (c : Bool) → cond c 0 255 ≤ 255
+    go true = omega
+    go false = omega
+
+-- Whatever two registers hold, the result has 32 bits as well.
+apply_small : (f : Fun) (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → apply f a b < 2 ^ 32
+unfolding apply signed
+apply_small Fun.add a b h k = omega
+apply_small Fun.sub a b h k = omega
+apply_small Fun.and_ a b h k = bits_and a b h
+apply_small Fun.or_ a b h k = bits_or a b h k
+apply_small Fun.xor_ a b h k = bits_xor a b h k
+apply_small Fun.andn a b h k = bits_and a _ h
+apply_small Fun.orn a b h k = bits_or a _ h (bits_not b)
+apply_small Fun.xnor a b h k = bits_not _
+apply_small Fun.sll a b h k = omega
+apply_small Fun.srl a b h k = let l = less a (2 ^ (b % 32)) in omega
+apply_small Fun.sra a b h k = either (ltb a (2 ^ 31)) (let l = less a (2 ^ (b % 32)) in omega) (bits_not _)
+apply_small Fun.slt a b h k = either (ltb (signed a) (signed b)) omega omega
+apply_small Fun.sltu a b h k = either (ltb a b) omega omega
+apply_small Fun.mul a b h k = omega
+apply_small Fun.mulhu a b h k = product a b h k
+apply_small Fun.divu a b h k = either (eqb b 0) omega (let l = less a b in omega)
+apply_small Fun.remu a b h k = let l = mod-le a b in omega
+apply_small Fun.minu a b h k = either (ltb a b) h k
+apply_small Fun.maxu a b h k = either (ltb a b) k h
+apply_small Fun.min_ a b h k = either (ltb (signed a) (signed b)) h k
+apply_small Fun.max_ a b h k = either (ltb (signed a) (signed b)) k h
+apply_small Fun.sh1add a b h k = omega
+apply_small Fun.sh2add a b h k = omega
+apply_small Fun.sh3add a b h k = omega
+apply_small Fun.bset a b h k = bits_or a _ h (one (b % 32) omega)
+apply_small Fun.bclr a b h k = bits_and a _ h
+apply_small Fun.binv a b h k = bits_xor a _ h (one (b % 32) omega)
+apply_small Fun.bext a b h k = omega
+apply_small Fun.rol a b h k = left_right a (b % 32) h omega
+apply_small Fun.ror a b h k = right_left a (b % 32) h omega
+apply_small Fun.sext_b a b h k = extended 8 a (inl refl)
+apply_small Fun.sext_h a b h k = extended 16 a (inr (inl refl))
+apply_small Fun.zext_b a b h k = omega
+apply_small Fun.zext_h a b h k = omega
+apply_small Fun.same a b h k = h
+apply_small Fun.mulh a b h k = omega
+apply_small Fun.mulhsu a b h k = omega
+apply_small Fun.div_ a b h k =
+    either (eqb b 0) omega
+      (either (ltb a (2 ^ 31))
+        (either (ltb b (2 ^ 31)) (let l = less a b in omega) (negative_small _))
+        (either (ltb b (2 ^ 31)) (negative_small _)
+          (let l = less (without_sign a) (without_sign b) in let m = without_small a h in omega)))
+apply_small Fun.rem_ a b h k =
+    either (ltb a (2 ^ 31)) (let l = mod-le a (without_sign b) in omega) (negative_small _)
+apply_small Fun.clz a b h k = omega (up_to_32 a)
+apply_small Fun.ctz a b h k = omega (right_few every_bit a, to_count)
+apply_small Fun.cpop a b h k = omega (ones_few every_bit a, to_count)
+apply_small Fun.rev8 a b h k = omega
+apply_small Fun.orc_b a b h k =
+    omega (filled_small a, filled_small (a / 2 ^ 8), filled_small (a / 2 ^ 16), filled_small (a / 2 ^ 24))
+apply_small Fun.some_bits a b h k =
+    let l = less a (2 ^ (b % 32)) in let m = mod-le (a / 2 ^ (b % 32)) (2 ^ (b / 64 % 8 + 1)) in omega
+apply_small Fun.pack a b h k = omega
+apply_small Fun.packh a b h k = omega
+
+
+-- WHAT THE TWO DESCRIPTIONS OF AN INSTRUCTION HAVE TO DO WITH EACH OTHER: Meaning.antt says what it computes,
+-- Instr.antt what the timing rule needs to know. They agree on what a jump is.
+unfoldable Small : State → Type 0
+Small s = (a : ℕ) → s.reg a < 2 ^ 32
+
+unfoldable Fits : ℕ → Op → Type 0
+Fits c (Op.compute rd f a b) = (s : State) → Small s → apply f (arg s a) (arg s b) < 2 ^ 32
+Fits c (Op.load rd n as_ base offset) = n ≤ 4
+Fits c (Op.store n base offset from_) = Unit
+Fits c (Op.branch t if_ a b) = (may_jump c ≡ true) × (always_jumps c ≡ false)
+Fits c (Op.jump rd) = Unit
+Fits c (Op.jump_to rd base offset) = (always_jumps c ≡ true) × (jumps_by_register c ≡ true)
+Fits c Op.unknown = Unit
+
+split : (c : ℕ) (b : Bool) {x y : Op} → (b ≡ true → Fits c x) → (b ≡ false → Fits c y) → Fits c (cond b x y)
+split c true h k = h refl
+split c false h k = k refl
+
+get_small : (s : State) → Small s → (a : ℕ) → get s a < 2 ^ 32
+unfolding get Small
+get_small s h a = either (eqb a 0) omega (h a)
+
+two : (c rd : ℕ) (f : Fun) (a b : ℕ) → Fits c (Op.compute rd f (Arg.reg a) (Arg.reg b))
+unfolding Fits arg
+two c rd f a b = λ s h. apply_small f _ _ (get_small s h a) (get_small s h b)
+
+one_and : (c rd : ℕ) (f : Fun) (a n : ℕ) → n < 2 ^ 32 → Fits c (Op.compute rd f (Arg.reg a) (Arg.num n))
+unfolding Fits arg
+one_and c rd f a n k = λ s h. apply_small f _ _ (get_small s h a) k
+
+sum : (c rd : ℕ) (a b : Arg) → Fits c (Op.compute rd Fun.add a b)
+unfolding Fits apply
+sum c rd a b = λ s h. omega
+
+found_two : (c rd : ℕ) (o : Option Fun) (a b : ℕ) → Fits c (does o rd (Arg.reg a) (Arg.reg b))
+unfolding does Fits
+found_two c rd none a b = tt
+found_two c rd (some f) a b = two c rd f a b
+
+found_one : (c rd : ℕ) (o : Option Fun) (a n : ℕ) → n < 2 ^ 32 → Fits c (does o rd (Arg.reg a) (Arg.num n))
+unfolding does Fits
+found_one c rd none a n k = tt
+found_one c rd (some f) a n k = one_and c rd f a n k
+
+a_load : (c rd n : ℕ) (as_ : Fun) (base offset : ℕ) → leb n 4 ≡ true → Fits c (Op.load rd n as_ base offset)
+unfolding Fits
+a_load c rd n as_ base offset h = grind_qf
+
+places : (c lo : ℕ) → field c lo 5 < 2 ^ 32
+unfolding field
+places c lo = omega
+
+nine : (c : ℕ) → field c 20 9 < 2 ^ 32
+unfolding field
+nine c = omega
+
+nothing : (c : ℕ) → Fits c Op.unknown
+unfolding Fits
+nothing c = tt
+
+a_jump : (c rd : ℕ) → Fits c (Op.jump rd)
+unfolding Fits
+a_jump c rd = tt
+
+a_store : (c n base offset from_ : ℕ) → Fits c (Op.store n base offset from_)
+unfolding Fits
+a_store c n base offset from_ = tt
+
+by_register : (c rd base offset : ℕ) → eqb (c % 128) 0x67 ≡ true → Fits c (Op.jump_to rd base offset)
+unfolding Fits always_jumps jumps_by_register
+by_register c rd base offset h = grind_qf
+
+on_condition : (c : ℕ) (t : Test) (if_ : Bool) (a b : ℕ) → c % 4 ≡ 3 → eqb (c % 128) 0x63 ≡ true
+    → Fits c (Op.branch t if_ a b)
+unfolding Fits may_jump always_jumps jumps_by_register
+on_condition c t if_ a b q h = grind_qf
+
+on_condition_short : (c : ℕ) (if_ : Bool) (a b : ℕ) → c % 4 ≡ 1
+    → (field c 13 3 ≡ 6) ⊎ (field c 13 3 ≡ 7) → Fits c (Op.branch Test.eq if_ a b)
+unfolding Fits may_jump always_jumps jumps_by_register field
+on_condition_short c if_ a b q (inl h) = (grind_qf, grind_qf)
+on_condition_short c if_ a b q (inr h) = (grind_qf, grind_qf)
+
+by_register_short : (c rd base offset : ℕ) → c % 4 ≡ 2 → field c 13 3 ≡ 4 → field c 2 5 ≡ 0
+    → Fits c (Op.jump_to rd base offset)
+unfolding Fits always_jumps jumps_by_register
+by_register_short c rd base offset q h k = grind_qf
+
+is : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+is a b h = grind_qf
+
+fits_wide : (pc c : ℕ) → c % 4 ≡ 3 → Fits c (meaning_wide pc c)
+unfolding meaning_wide
+fits_wide pc c q =
+    let op = c % 128 in
+    let f3 = field c 12 3 in
+    let b = field c 20 5 in
+    let key = field c 25 7 * 16 + f3 in
+    split c (eqb op 0x37) (λ _. sum c _ _ _)
+    λ _. split c (eqb op 0x17) (λ _. sum c _ _ _)
+    λ _. split c (eqb op 0x6f) (λ _. a_jump c _)
+    λ _. split c (eqb op 0x67) (λ h. by_register c _ _ _ h)
+    λ _. split c (eqb op 0x63)
+        (λ h. split c (eqb f3 0) (λ _. on_condition c _ _ _ _ q h)
+          λ _. split c (eqb f3 1) (λ _. on_condition c _ _ _ _ q h)
+          λ _. split c (eqb f3 4) (λ _. on_condition c _ _ _ _ q h)
+          λ _. split c (eqb f3 5) (λ _. on_condition c _ _ _ _ q h)
+          λ _. split c (eqb f3 6) (λ _. on_condition c _ _ _ _ q h)
+          λ _. split c (eqb f3 7) (λ _. on_condition c _ _ _ _ q h)
+          λ _. nothing c)
+    λ _. split c (eqb op 0x03)
+        (λ _. split c (eqb f3 0) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb f3 1) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb f3 2) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb f3 4) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb f3 5) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. nothing c)
+    λ _. split c (eqb op 0x23) (λ _. split c (ltb f3 3) (λ _. a_store c _ _ _ _) λ _. nothing c)
+    λ _. split c (eqb op 0x33)
+        (λ _. split c (eqb key 0x044 && eqb b 0) (λ _. one_and c _ _ _ 0 omega)
+          λ _. found_two c _ (find two_registers key) _ _)
+    λ _. split c (eqb op 0x13)
+        (λ _. split c (eqb f3 1 || eqb f3 5)
+          (λ _. split c (eqb key 0x301 && eqb b 4) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x301 && eqb b 5) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x301 && eqb b 0) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x301 && eqb b 1) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x301 && eqb b 2) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x345 && eqb b 24) (λ _. one_and c _ _ _ 0 omega)
+            λ _. split c (eqb key 0x145 && eqb b 7) (λ _. one_and c _ _ _ 0 omega)
+            λ _. found_one c _ (find by_places key) _ _ (places c 20))
+          λ _. found_one c _ (find with_number f3) _ _ (extended 12 _ (inr (inr (inl refl)))))
+    λ _. split c (eqb op 0x0b)
+        (λ _. split c (eqb f3 4 && eqb (field c 29 3) 0 && eqb (field c 25 1) 0) (λ _. one_and c _ _ _ _ (nine c)) λ _. nothing c)
+    λ _. nothing c
+
+fits_0 : (c : ℕ) → Fits c (meaning_0 c)
+unfolding meaning_0
+fits_0 c =
+    let f3 = field c 13 3 in
+    let k = field c 10 3 in
+    split c (eqb f3 0) (λ _. sum c _ _ _)
+    λ _. split c (eqb f3 2) (λ _. a_load c _ _ _ _ _ refl)
+    λ _. split c (eqb f3 6) (λ _. a_store c _ _ _ _)
+    λ _. split c (eqb f3 4)
+        (λ _. split c (eqb k 0) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb k 1) (λ _. a_load c _ _ _ _ _ refl)
+          λ _. split c (eqb k 2) (λ _. a_store c _ _ _ _)
+          λ _. split c (eqb k 3 && eqb (field c 6 1) 0) (λ _. a_store c _ _ _ _)
+          λ _. nothing c)
+    λ _. nothing c
+
+fits_1 : (c : ℕ) → c % 4 ≡ 1 → Fits c (meaning_1 c)
+unfolding meaning_1
+fits_1 c m =
+    let f3 = field c 13 3 in
+    let k = field c 10 2 in
+    let q = field c 5 2 in
+    let z = field c 2 3 in
+    split c (eqb f3 0) (λ _. sum c _ _ _)
+    λ _. split c (eqb f3 1) (λ _. a_jump c _)
+    λ _. split c (eqb f3 2) (λ _. sum c _ _ _)
+    λ _. split c (eqb f3 3) (λ _. split c (eqb (field c 7 5) 2) (λ _. sum c _ _ _) λ _. sum c _ _ _)
+    λ _. split c (eqb f3 5) (λ _. a_jump c _)
+    λ _. split c (eqb f3 6) (λ h. on_condition_short c _ _ _ m (inl (is _ _ h)))
+    λ _. split c (eqb f3 7) (λ h. on_condition_short c _ _ _ m (inr (is _ _ h)))
+    λ _. split c (eqb k 2) (λ _. one_and c _ _ _ _ (extended 6 _ (inr (inr (inr (inr refl))))))
+    λ _. split c (eqb (field c 12 1) 0)
+        (λ _. split c (eqb k 0) (λ _. one_and c _ _ _ _ (places c 2))
+          λ _. split c (eqb k 1) (λ _. one_and c _ _ _ _ (places c 2))
+          λ _. split c (eqb q 0) (λ _. two c _ _ _ _)
+          λ _. split c (eqb q 1) (λ _. two c _ _ _ _)
+          λ _. split c (eqb q 2) (λ _. two c _ _ _ _)
+          λ _. two c _ _ _ _)
+    λ _. split c (eqb k 3 && eqb q 2) (λ _. two c _ _ _ _)
+    λ _. split c (eqb k 3 && eqb q 3)
+        (λ _. split c (eqb z 0) (λ _. one_and c _ _ _ 0 omega)
+          λ _. split c (eqb z 1) (λ _. one_and c _ _ _ 0 omega)
+          λ _. split c (eqb z 2) (λ _. one_and c _ _ _ 0 omega)
+          λ _. split c (eqb z 3) (λ _. one_and c _ _ _ 0 omega)
+          λ _. split c (eqb z 5) (λ _. one_and c _ _ _ (2 ^ 32 - 1) omega)
+          λ _. nothing c)
+    λ _. nothing c
+
+fits_2 : (c : ℕ) → c % 4 ≡ 2 → Fits c (meaning_2 c)
+unfolding meaning_2
+fits_2 c m =
+    let f3 = field c 13 3 in
+    let a = field c 7 5 in
+    let b = field c 2 5 in
+    split c (eqb f3 0)
+        (λ _. split c (eqb (field c 12 1) 0) (λ _. one_and c _ _ _ _ (places c 2)) λ _. nothing c)
+    λ _. split c (eqb f3 2) (λ _. a_load c _ _ _ _ _ refl)
+    λ _. split c (eqb f3 6) (λ _. a_store c _ _ _ _)
+    λ _. split c (eqb f3 4)
+        (λ h. split c (eqb b 0)
+          (λ i. split c (eqb a 0) (λ _. nothing c) λ _. by_register_short c _ _ _ m (is _ _ h) (is _ _ i))
+          λ _. split c (eqb (field c 12 1) 0) (λ _. one_and c _ _ _ 0 omega) λ _. two c _ _ _ _)
+    λ _. nothing c
+
+fits : (pc c : ℕ) → Fits c (meaning pc c)
+unfolding meaning
+fits pc c =
+    split c (eqb (c % 4) 3) (λ h. fits_wide pc c (is _ _ h))
+    λ h. split c (eqb (c % 4) 0) (λ _. fits_0 c)
+    λ k. split c (eqb (c % 4) 1) (λ l. fits_1 c (is _ _ l))
+    λ l. fits_2 c (rest h k l)
+  where
+    rest : eqb (c % 4) 3 ≡ false → eqb (c % 4) 0 ≡ false → eqb (c % 4) 1 ≡ false → c % 4 ≡ 2
+    rest h k l = let n : c % 4 < 4 = omega in grind_qf
+
+
+-- THE MODEL MACHINE. It carries out one instruction after the other: the next one is what stands in memory
+-- at the place where the last one leads, and every device answers whatever `answer` says, at once.
+unfoldable got_by : (ℕ → ℕ) → Op → State → ℕ
+got_by answer (Op.load rd n as_ base offset) s =
+    cond (inside n (address s base offset)) (bytes s.ram n (address s base offset))
+      (answer (address s base offset))
+got_by answer (Op.compute rd f a b) s = 0
+got_by answer (Op.store n base offset from_) s = 0
+got_by answer (Op.branch t if_ a b) s = 0
+got_by answer (Op.jump rd) s = 0
+got_by answer (Op.jump_to rd base offset) s = 0
+got_by answer Op.unknown s = 0
+
+unfoldable jumps : ℕ → Op → State → Bool
+jumps c (Op.branch t if_ a b) s = takes t if_ (get s a) (get s b)
+jumps c (Op.compute rd f a b) s = always_jumps c
+jumps c (Op.load rd n as_ base offset) s = always_jumps c
+jumps c (Op.store n base offset from_) s = always_jumps c
+jumps c (Op.jump rd) s = always_jumps c
+jumps c (Op.jump_to rd base offset) s = always_jumps c
+jumps c Op.unknown s = always_jumps c
+
+unfoldable there : ℕ → ℕ → Bool → ℕ
+there pc c jumped = cond jumped (names pc c) (on pc c)
+
+unfoldable leads : ℕ → ℕ → Op → State → ℕ
+leads pc c (Op.jump_to rd base offset) s = address s base offset / 2 * 2
+leads pc c (Op.branch t if_ a b) s = there pc c (takes t if_ (get s a) (get s b))
+leads pc c (Op.compute rd f a b) s = there pc c (always_jumps c)
+leads pc c (Op.load rd n as_ base offset) s = there pc c (always_jumps c)
+leads pc c (Op.store n base offset from_) s = there pc c (always_jumps c)
+leads pc c (Op.jump rd) s = there pc c (always_jumps c)
+leads pc c Op.unknown s = there pc c (always_jumps c)
+
+unfoldable known : Option ℕ → ℕ
+known none = 0
+known (some c) = c
+
+-- One moment: an instruction, and what it finds in the registers and in memory.
+record Moment : Type 0 where
+  done : Done
+  state : State
+
+op_of : Moment → Op
+op_of w = meaning w.done.pc w.done.code
+
+unfoldable carried_out : ℕ → ℕ → ℕ → State → Done
+carried_out finish pc c s =
+    record { pc = pc; code = c; jumped = jumps c (meaning pc c) s; waited = 0; finish = finish }
+
+unfoldable state_after : (ℕ → ℕ) → Moment → State
+state_after answer w =
+    record {
+      reg = regs_after (op_of w) (on w.done.pc w.done.code) w.state (got_by answer (op_of w) w.state);
+      ram = ram_after (op_of w) w.state;
+    }
+
+unfoldable place_after : Moment → ℕ
+place_after w = leads w.done.pc w.done.code (op_of w) w.state
+
+unfoldable code_after : Memory → Moment → ℕ
+code_after m w = known (fetch m (place_after w))
+
+unfoldable after : Memory → (ℕ → ℕ) → Moment → Moment
+after m answer w =
+    record {
+      done = carried_out
+          (w.done.finish + cost w.done.code w.done.jumped (code_after m w) (place_after w))
+          (place_after w) (code_after m w) (state_after answer w);
+      state = state_after answer w;
+    }
+
+-- It starts with a jump to the program's first instruction.
+unfoldable first : State → Moment
+first s = record { done = carried_out 0 0x20080000 0xa001 s; state = s }
+
+unfoldable machine : Memory → (ℕ → ℕ → ℕ) → State → ℕ → Moment
+machine m answer s zero = first s
+machine m answer s (suc i) = after m (λ a. answer a i) (machine m answer s i)
+
+
+-- Its registers always hold numbers of 32 bits.
+bytes_small : (ram : ℕ → ℕ) (n a : ℕ) → bytes ram n a < 256 ^ n
+unfolding bytes
+bytes_small ram zero a = omega
+bytes_small ram (suc n) a = let h = bytes_small ram n (suc a) in let p = pow-suc 256 n in omega
+
+four_bytes : (ram : ℕ → ℕ) (n a : ℕ) → n ≤ 4 → bytes ram n a < 2 ^ 32
+four_bytes ram n a h =
+    let k = bytes_small ram n a in
+    let most : 256 ^ n ≤ 256 ^ 4 = pow-le-pow_right omega {j = 4} h in
+    omega
+
+got_small : (answer : ℕ → ℕ) → ((a : ℕ) → answer a < 2 ^ 32) → (c : ℕ) (op : Op) → Fits c op → (s : State)
+    → got_by answer op s < 2 ^ 32
+unfolding got_by Fits
+got_small answer h c (Op.load rd n as_ base offset) k s =
+    either (inside n (address s base offset)) (four_bytes s.ram n _ k) (h _)
+got_small answer h c (Op.compute rd f a b) k s = omega
+got_small answer h c (Op.store n base offset from_) k s = omega
+got_small answer h c (Op.branch t if_ a b) k s = omega
+got_small answer h c (Op.jump rd) k s = omega
+got_small answer h c (Op.jump_to rd base offset) k s = omega
+got_small answer h c Op.unknown k s = omega
+
+put_small : (s : State) → Small s → (rd v : ℕ) → v < 2 ^ 32 → (a : ℕ) → put s rd v a < 2 ^ 32
+unfolding put Small
+put_small s h rd v k a = either (eqb rd a) k (h a)
+
+regs_small : (c : ℕ) (op : Op) → Fits c op → (s : State) → Small s → (next got : ℕ) → next < 2 ^ 32
+    → got < 2 ^ 32 → (a : ℕ) → regs_after op next s got a < 2 ^ 32
+unfolding regs_after Fits Small
+regs_small c (Op.compute rd f a b) k s h next got l o e = put_small s h rd _ (k s h) e
+regs_small c (Op.load rd n as_ base offset) k s h next got l o e =
+    put_small s h rd _ (apply_small as_ got 0 o omega) e
+regs_small c (Op.store n base offset from_) k s h next got l o e = h e
+regs_small c (Op.branch t if_ a b) k s h next got l o e = h e
+regs_small c (Op.jump rd) k s h next got l o e = put_small s h rd next l e
+regs_small c (Op.jump_to rd base offset) k s h next got l o e = put_small s h rd next l e
+regs_small c Op.unknown k s h next got l o e = h e
+
+on_small : (pc c : ℕ) → on pc c < 2 ^ 32
+unfolding on
+on_small pc c = omega
+
+-- It goes where the instructions say,
+Goes_so : ℕ → ℕ → Bool → ℕ → Type 0
+Goes_so pc c jumped to =
+    ((jumped ≡ false) × (always_jumps c ≡ false) × (to ≡ on pc c))
+    ⊎ ((jumped ≡ true)
+        × ((always_jumps c || may_jump c) ≡ true)
+        × (jumps_by_register c ≡ false → to ≡ names pc c))
+
+plainly : (pc c : ℕ) (b : Bool) → always_jumps c ≡ b → Goes_so pc c b (there pc c b)
+unfolding Goes_so there
+plainly pc c true h = inr (refl, grind_qf, λ _. refl)
+plainly pc c false h = inl (refl, h, refl)
+
+on_a_test : (pc c : ℕ) → may_jump c ≡ true → always_jumps c ≡ false → (b : Bool)
+    → Goes_so pc c b (there pc c b)
+unfolding Goes_so there
+on_a_test pc c h k true = inr (refl, grind_qf, λ _. refl)
+on_a_test pc c h k false = inl (refl, k, refl)
+
+anywhere : (pc c : ℕ) (b : Bool) → always_jumps c ≡ true → jumps_by_register c ≡ true → (to : ℕ)
+    → always_jumps c ≡ b → Goes_so pc c b to
+unfolding Goes_so
+anywhere pc c true h k to e = inr (refl, grind_qf, λ l. absurd grind_qf)
+anywhere pc c false h k to e = absurd grind_qf
+
+goes : (pc c : ℕ) (op : Op) → Fits c op → (s : State) → Goes_so pc c (jumps c op s) (leads pc c op s)
+unfolding Fits jumps leads
+goes pc c (Op.compute rd f a b) k s = plainly pc c (always_jumps c) refl
+goes pc c (Op.load rd n as_ base offset) k s = plainly pc c (always_jumps c) refl
+goes pc c (Op.store n base offset from_) k s = plainly pc c (always_jumps c) refl
+goes pc c (Op.jump rd) k s = plainly pc c (always_jumps c) refl
+goes pc c Op.unknown k s = plainly pc c (always_jumps c) refl
+goes pc c (Op.branch t if_ a b) k s = on_a_test pc c k.0 k.1 _
+goes pc c (Op.jump_to rd base offset) k s = anywhere pc c (always_jumps c) k.0 k.1 _ refl
+
+what : (d : Done) (op : Op) (answer : ℕ → ℕ) (s : State)
+    → d.jumped ≡ jumps d.code op s → Does op d (leads d.pc d.code op s) s (got_by answer op s)
+unfolding Does jumps leads got_by
+what d (Op.load rd n as_ base offset) answer s j = λ h. rw h refl
+what d (Op.branch t if_ a b) answer s j = j
+what d (Op.jump_to rd base offset) answer s j = refl
+what d (Op.compute rd f a b) answer s j = tt
+what d (Op.store n base offset from_) answer s j = tt
+what d (Op.jump rd) answer s j = tt
+what d Op.unknown answer s j = tt
+
+at_once : (patience : ℕ → ℕ) (op : Op) (s : State) → Waits patience op s 0
+unfolding Waits
+at_once patience (Op.load rd n as_ base offset) s = omega
+at_once patience (Op.store n base offset from_) s = omega
+at_once patience (Op.compute rd f a b) s = tt
+at_once patience (Op.branch t if_ a b) s = tt
+at_once patience (Op.jump rd) s = tt
+at_once patience (Op.jump_to rd base offset) s = tt
+at_once patience Op.unknown s = tt
+
+it_answers : (answer : ℕ → ℕ) (op : Op) (s : State) (a : ℕ) → Reads op s 4 a → inside 4 a ≡ false
+    → got_by answer op s ≡ answer a
+unfolding Reads got_by
+it_answers answer (Op.load rd n as_ base offset) s a h k = rw (h.0, h.1, k) refl
+it_answers answer (Op.compute rd f u v) s a h k = elim h [ ]
+it_answers answer (Op.store n base offset from_) s a h k = elim h [ ]
+it_answers answer (Op.branch t if_ u v) s a h k = elim h [ ]
+it_answers answer (Op.jump rd) s a h k = elim h [ ]
+it_answers answer (Op.jump_to rd base offset) s a h k = elim h [ ]
+it_answers answer Op.unknown s a h k = elim h [ ]
+
+first_op : (s : State) → op_of (first s) ≡ Op.jump 0
+unfolding op_of first carried_out meaning meaning_1 field
+first_op s = refl
+
+-- SO THIS IS A RUN, and it never ends.
+mod _ (s : State) (small : (a : ℕ) → s.reg a < 2 ^ 32)
+    (answer : ℕ → ℕ → ℕ) (sound : (a i : ℕ) → answer a i < 2 ^ 32) where
+  r : ℕ → Done
+  r i = (machine controller answer s i).done
+
+  x : ℕ → State
+  x i = (machine controller answer s i).state
+
+  got : ℕ → ℕ
+  got i = got_by (λ a. answer a i) (meaning (r i).pc (r i).code) (x i)
+
+  always_small : (i : ℕ) → Small (x i)
+  unfolding x machine first Small after state_after op_of
+  always_small zero = small
+  always_small (suc i) =
+      let w = machine controller answer s i in
+      let k = fits w.done.pc w.done.code in
+      regs_small w.done.code _ k w.state (always_small i) _ _ (on_small _ _)
+        (got_small (λ a. answer a i) (λ a. sound a i) w.done.code _ k w.state)
+
+  -- What the machine writes down about an instruction is so.
+  jumped_so : (i : ℕ) → (r i).jumped ≡ jumps (r i).code (meaning (r i).pc (r i).code) (x i)
+  unfolding r x machine first after carried_out
+  jumped_so zero = refl
+  jumped_so (suc i) = refl
+
+  no_wait : (i : ℕ) → (r i).waited ≡ 0
+  unfolding r machine first after carried_out
+  no_wait zero = refl
+  no_wait (suc i) = refl
+
+  next_place : (i : ℕ) → (r (suc i)).pc ≡ leads (r i).pc (r i).code (meaning (r i).pc (r i).code) (x i)
+  unfolding r x machine after carried_out place_after op_of
+  next_place i = refl
+
+  next_code : (i : ℕ) → (r (suc i)).code ≡ known (fetch controller (r (suc i)).pc)
+  unfolding r machine after carried_out code_after
+  next_code i = refl
+
+  next_finish :
+      (i : ℕ) → (r (suc i)).finish
+          ≡ (r i).finish + cost (r i).code (r i).jumped (r (suc i)).code (r (suc i)).pc
+  unfolding r machine after carried_out
+  next_finish i = refl
+
+  at_least_one : (a : ℕ) (jumped : Bool) (b pc : ℕ) → 1 ≤ cost a jumped b pc
+  unfolding cost
+  at_least_one a jumped b pc = omega
+
+  begins : (supported (r 0).code ≡ true) × (always_jumps (r 0).code ≡ true)
+  unfolding r machine first carried_out supported always_jumps covers_1 field jumps_by_register
+  begins = (refl, refl)
+
+  found : {o : Option ℕ} (c : ℕ) → o ≡ some c → known o ≡ c
+  unfolding known
+  found c h = rw h refl
+
+  way : (i : ℕ) → Goes (r i) (r (suc i)).pc
+  unfolding Goes Goes_so
+  way i = rw (jumped_so i, next_place i) (goes (r i).pc (r i).code _ (fits (r i).pc (r i).code) (x i))
+
+  follows : (n : ℕ) → Follows controller r n
+  follows n = record {
+      begins = begins;
+      code = λ i _ _ c h. next_code i ∙ found c h;
+      way = λ i _ _. way i;
+      waits = λ i _ _ _. no_wait i;
+      rule = λ i _ _. let e = next_finish i in omega;
+      later = λ i _. let e = next_finish i in
+          let l = at_least_one (r i).code (r i).jumped (r (suc i)).code (r (suc i)).pc in omega;
+    }
+
+  regs :
+      (i a : ℕ) → (x (suc i)).reg a
+          ≡ regs_after (meaning (r i).pc (r i).code) (on (r i).pc (r i).code) (x i) (got i) a
+  unfolding x r got machine after state_after op_of
+  regs i a = refl
+
+  ram : (i a : ℕ) → (x (suc i)).ram a ≡ ram_after (meaning (r i).pc (r i).code) (x i) a
+  unfolding x r machine after state_after op_of
+  ram i a = refl
+
+  computes : (n : ℕ) → Computes r x got n
+  unfolding Small got got_by
+  computes n = record {
+      regs = λ i _ _ a. regs i a;
+      ram = λ i _ _ a. ram i a;
+      does = λ i _ _. rw (next_place i) (what (r i) _ (λ a. answer a i) (x i) (jumped_so i));
+      small = λ i _. always_small i;
+    }
+
+  prompt : (patience : ℕ → ℕ) (n : ℕ) → Prompt patience r x n
+  unfolding Prompt
+  prompt patience n = λ i _. rw (no_wait i) (at_once patience _ (x i))
+
+  -- It starts at the program's first instruction, with what was in the registers and in memory.
+  starts : (r 1).pc ≡ 0x20080000
+  unfolding r machine first after carried_out place_after leads there names distance always_jumps jumps_by_register field
+  starts = rw (first_op s) refl
+
+  reg_kept : (a : ℕ) → 0 < a → (x 1).reg a ≡ s.reg a
+  unfolding x machine first after state_after regs_after put
+  reg_kept a h = rw (first_op s) grind_qf
+
+  ram_kept : (a : ℕ) → (x 1).ram a ≡ s.ram a
+  unfolding x machine first after state_after ram_after
+  ram_kept a = rw (first_op s) refl
+
+  -- Every device gives the answer that it was meant to give.
+  answers : (i a : ℕ) → Reads (meaning (r i).pc (r i).code) (x i) 4 a → inside 4 a ≡ false
+      → got i ≡ answer a i
+  unfolding got
+  answers i a h k = it_answers (λ a. answer a i) _ (x i) a h k
+
+pub runs_exist : RunsExist
+unfolding RunsExist Reads_at
+runs_exist s small answer sound =
+    (
+      r s small answer sound,
+      x s small answer sound,
+      got s small answer sound,
+      λ n. record {
+        follows = follows s small answer sound n;
+        computes = computes s small answer sound n;
+        prompt = prompt s small answer sound patience n;
+        starts = starts s small answer sound;
+      },
+      reg_kept s small answer sound,
+      ram_kept s small answer sound,
+      answers s small answer sound,
+    )

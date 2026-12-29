@@ -1,0 +1,151 @@
+-- WHAT IS CLAIMED ABOUT THE MOTOR CONTROLLER, and nothing else: there are no proofs here, they are in
+-- GuardSafe.antt and, for the last claim, in Possible.antt. It is about the finished machine code (`image`
+-- in Guard.antt), from its very first instruction on, with anything at all in the chip's registers and
+-- memory at the start.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from ontime.Guard use image
+from ontime.GuardRight use patience
+from ontime.Meaning use meaning
+from ontime.Rule use Done, Follows, Memory, memory_of
+from ontime.Runs use Computes, Prompt, Reads, State, Writes, inside
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub controller : Memory
+controller = memory_of 0x20080000 image
+
+-- A run of the chip: `r i` is the i-th instruction that it carries out, `x i` what is in the registers
+-- and in memory before it, and `got i` what the bus returns to it if it is a load. `r 0` is the jump
+-- to the program's first instruction.
+pub record Run (r : ℕ → Done) (x : ℕ → State) (got : ℕ → ℕ) (n : ℕ) : Type 0 where
+  -- The chip keeps the timing rule, which is proved from its circuit (see Rule.antt);
+  pub follows : Follows controller r n
+  -- it does what the RISC-V manual says (see Runs.antt and Meaning.antt);
+  pub computes : Computes r x got n
+  -- and each time, the current sensor keeps it waiting for 64 cycles at most, any other device for 8,
+  -- and the pins never.
+  pub prompt : Prompt patience r x n
+  pub starts : (r 1).pc ≡ 0x20080000
+
+-- The current. The lowest 16 bits of what the sensor returns are 2048 at zero current, and one count more
+-- or less for every 6 mA. From 1501 counts away on, that is more than 9 A; a count above 4095, which the
+-- sensor cannot give, is too high as well.
+unfoldable pub too_high : ℕ → Bool
+too_high sample = leb (sample % 65536) 547 || leb 3549 (sample % 65536)
+
+unfoldable pub bit : ℕ → ℕ → Bool
+bit k word = eqb (word / 2 ^ k % 2) 1
+
+-- The motor may run if the current is fine and the sensor reports no error (bit 10 of its status), and if
+-- it was running before or the reset button is pressed (bit 2 of the buttons).
+unfoldable pub may_run : ℕ → ℕ → ℕ → Bool → Bool
+may_run sample status buttons was_on =
+    not (too_high sample) && not (bit 10 status) && (bit 2 buttons || was_on)
+
+-- `j` is the last instruction before `k` for which `P` holds; and there is none between `j` and `k`.
+unfoldable pub Last : (ℕ → Type 0) → ℕ → ℕ → Type 0
+Last P k j = (0 < j) × (j < k) × P j × ((i : ℕ) → j < i → i < k → P i → ⊥)
+
+unfoldable pub None : (ℕ → Type 0) → ℕ → ℕ → Type 0
+None P j k = (i : ℕ) → j < i → i < k → P i → ⊥
+
+mod _ (r : ℕ → Done) (x : ℕ → State) where
+  -- The instruction `i` reads the word at the address `a`; it writes the word `v` there.
+  unfoldable pub Reads_at : ℕ → ℕ → Type 0
+  Reads_at a i = Reads (meaning (r i).pc (r i).code) (x i) 4 a
+
+  unfoldable pub Writes_at : ℕ → ℕ → ℕ → Type 0
+  Writes_at a v i = Writes (meaning (r i).pc (r i).code) (x i) 4 a v
+
+  -- It reads a sample of the current, the sensor's status, or the buttons.
+  abbrev pub Sample : ℕ → Type 0
+  Sample = Reads_at 0x400a0004
+
+  abbrev pub Status : ℕ → Type 0
+  Status = Reads_at 0x400a0000
+
+  abbrev pub Buttons : ℕ → Type 0
+  Buttons = Reads_at 0xd0000004
+
+  -- It switches the motor off, or on (pin 3); it does either.
+  abbrev pub Off : ℕ → Type 0
+  Off = Writes_at 0xd0000010 0
+
+  abbrev pub On : ℕ → Type 0
+  On = Writes_at 0xd0000010 8
+
+  unfoldable pub Sets : ℕ → Type 0
+  Sets i = (v : ℕ) × Writes_at 0xd0000010 v i
+
+  -- What the motor was set to before the instruction `k`: the last time to "on", or not so.
+  unfoldable pub Was : ℕ → Bool → Type 0
+  Was k true = (p : ℕ) × Last Sets k p × On p
+  Was k false = ((p : ℕ) × Last Sets k p × Off p) ⊎ None Sets 0 k
+
+mod _ (r : ℕ → Done) (x : ℕ → State) (got : ℕ → ℕ) (n : ℕ) where
+  -- 1. OFF IN TIME. Take any moment `t`, and say that from then on every answer to the reading `What` is
+  -- bad, until the program has switched the motor off. Then it switches it off within 439 cycles.
+  unfoldable pub OffSoon : (ℕ → Type 0) → (ℕ → Bool) → Type 0
+  OffSoon What bad =
+      (t : ℕ) → (r 0).finish ≤ t → t + 439 < (r 0).finish + n
+      → ((i : ℕ) → 0 < i → i < n → t < (r i).finish
+          → ((m : ℕ) → m < i → t < (r m).finish → Off r x m → ⊥)
+          → What i → bad (got i) ≡ true)
+      → (k : ℕ) × (0 < k) × (k < n) × (t < (r k).finish) × ((r k).finish ≤ t + 439) × Off r x k
+
+  -- So it is if every sample is too high, and also if every status shows an error.
+  unfoldable pub OffInTime : Type 0
+  OffInTime = OffSoon (Sample r x) too_high × OffSoon (Status r x) (bit 10)
+
+  -- 2. AND IT STAYS OFF. If the program switches the motor off, and on later, then in between it has read
+  -- a sample that is fine, after it that the sensor reports no error, and the reset button pressed.
+  unfoldable pub StaysOff : Type 0
+  StaysOff =
+      (k i : ℕ) → 0 < k → k < i → i < n → Off r x k → On r x i
+      → (a b c : ℕ)
+        × (k < a) × Sample r x a × (too_high (got a) ≡ false)
+        × (a < b) × (b < i) × Status r x b × (bit 10 (got b) ≡ false)
+        × (k < c) × (c < i) × Buttons r x c × (bit 2 (got c) ≡ true)
+
+  -- 3. EVERY SETTING OF THE PIN. Whenever the program sets the pin, it has read a sample, after that the
+  -- sensor's status, and the buttons, all of them since it last set the pin. And what it writes is "on" (8)
+  -- if the motor may run by what it has read there, and "off" (0) if not.
+  unfoldable pub EverySetting : Type 0
+  EverySetting =
+      (k v : ℕ) → 0 < k → k < n → Writes_at r x 0xd0000010 v k
+      → (a b c : ℕ) × (was : Bool)
+        × Last (Sample r x) k a × Last (Status r x) k b × Last (Buttons r x) k c × (a < b)
+        × None (Sets r x) a k × None (Sets r x) c k
+        × Was r x k was
+        × (v ≡ cond (may_run (got a) (got b) (got c) was) 8 0)
+
+  -- 4. IT TOUCHES NOTHING ELSE. Every store goes to the chip's memory for data (`inside` in Runs.antt says
+  -- which addresses that is), to the pins, to the sensor's control register or to the serial port, and every
+  -- load comes from that memory, from the sensor, from the buttons or from the serial port. The program's
+  -- code is in none of these places, so it never changes that either.
+  unfoldable pub StoresOnly : Type 0
+  StoresOnly =
+      (i size a v : ℕ) → 0 < i → i < n → Writes (meaning (r i).pc (r i).code) (x i) size a v
+      → (inside size a ≡ true)
+        ⊎ ((size ≡ 4) × ((a ≡ 0xd0000010) ⊎ ((a ≡ 0x400a0000) ⊎ (a ≡ 0x40070000))))
+
+  unfoldable pub LoadsOnly : Type 0
+  LoadsOnly =
+      (i size a : ℕ) → 0 < i → i < n → Reads (meaning (r i).pc (r i).code) (x i) size a
+      → (inside size a ≡ true)
+        ⊎ ((size ≡ 4) × ((a ≡ 0x400a0004) ⊎ ((a ≡ 0x400a0000) ⊎ ((a ≡ 0xd0000004) ⊎ (a ≡ 0x40070018)))))
+
+-- 5. THERE ARE SUCH RUNS. The claims above are about every run, so they would say nothing if there were none.
+-- But whatever is in the registers (32 bits in each) and in memory at the start, and whatever the devices
+-- answer, the word `answer a i` to the instruction `i` that reads at the address `a`: there is a run
+-- like that, and it never ends.
+unfoldable pub RunsExist : Type 0
+RunsExist =
+    (s : State) → ((a : ℕ) → s.reg a < 2 ^ 32)
+    → (answer : ℕ → ℕ → ℕ) → ((a i : ℕ) → answer a i < 2 ^ 32)
+    → (r : ℕ → Done) × (x : ℕ → State) × (got : ℕ → ℕ)
+      × ((n : ℕ) → Run r x got n)
+      × ((a : ℕ) → 0 < a → (x 1).reg a ≡ s.reg a) × ((a : ℕ) → (x 1).ram a ≡ s.ram a)
+      × ((i a : ℕ) → Reads_at r x a i → inside 4 a ≡ false → got i ≡ answer a i)

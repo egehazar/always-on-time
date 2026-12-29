@@ -1,0 +1,193 @@
+-- Fast: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bits use bit_and-le_right
+from native.Bool use eqb, leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State, bytes
+from ontime.Short use
+    num, x, at_call, ram, add, sub, and_, sll, sh2add, same, differ, less, at_least, time, so, soon,
+    short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20080000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x637, 0x2000, 0x2783, 0x406, 0x6b7, 0x2000, 0x8693, 0x6, 0xc733, 0x20d7, 0x785, 0x1141, 0x4591,
+  0xc308, 0x480d, 0xf713, 0xf7, 0x4889, 0x4785, 0x4288, 0xc442, 0x96ae, 0xc62e, 0x2023, 0x4e6, 0xc03e,
+  0xc246, 0x880a, 0x45c1, 0xf713, 0x37, 0x4733, 0x2107, 0x4290, 0x4318, 0x785, 0x691, 0x9f51, 0x953a,
+  0x96e3, 0xfeb7, 0xd7b7, 0xcccc, 0x8793, 0xccd7, 0x3533, 0x2f5, 0x141, 0x8115, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20080000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- weighted: at most 194 cycles, with sp = 0x20081fc0 at the call.
+-- Given at the call: next_sample < 16; sp == 0x20081fc0 (next_sample is at 0x20000040).
+unfoldable weighted_marks : Marks
+weighted_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. cond (eqb pc 0x2008001a) (0x20000000, 64) (cond (eqb pc 0x20080044) (0x20081000, 4096) (for_data)))
+      (λ pc. none)
+
+unfoldable pub weighted_facts : List Fact
+weighted_facts = [ less (ram 4 0 0x20000040) (num 16), same (num 0x20081fc0) (at_call 2) ]
+
+unfoldable pub weighted_most : Span
+weighted_most = time 192 []
+
+unfoldable pub weighted_callee : Callee
+weighted_callee =
+    callee 0x20080000 0x20000637 [ (2, 0x20081fc0) ] [ (0x20000040, 4) ] [] weighted_facts weighted_most [ (0x20000000, 68), (0x20081fb0, 16) ] []
+
+unfoldable weighted_first : Stop
+weighted_first =
+    called 0x20080000 [ (2, 0x20081fc0) ] [ (0x20000040, 4) ] [] weighted_facts weighted_most
+
+unfoldable weighted_stops : List Stop
+weighted_stops = [
+  record {
+    at = 0x2008003a;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081fb0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (8, at_call 8),
+        (9, at_call 9),
+        (11, num 16),
+        (16, num 0x20081fb0),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        same (num 0x20081fc0) (at_call 2),
+        at_least (num 15) (x 15),
+        at_least (x 13) (num 0x20000004),
+        same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ];
+      notes = []; age = 0;
+    };
+    most = time 16 [ (11, sub (num 15) (x 15)) ];
+  } ]
+
+unfoldable weighted_calls : List Callee
+weighted_calls = []
+
+unfoldable weighted_left : List Task
+weighted_left = [
+  so [ less (ram 4 0 0x20000040) (num 16) ]
+    (at_least (add (sh2add (ram 4 0 0x20000040) (num 0x20000000)) (num 0)) (num 0x20000000)),
+  so [ less (ram 4 0 0x20000040) (num 16) ]
+    (less (add (sh2add (ram 4 0 0x20000040) (num 0x20000000)) (num 0)) (num 0x2000003d)),
+  so [
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (at_least (add (x 13) (num 0)) (num 0x20000000)),
+  so [
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (less (add (x 13) (num 0)) (num 0x2003fffd)),
+  so [
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (at_least (add (sh2add (and_ (x 15) (num 3)) (num 0x20081fb0)) (num 0)) (num 0x20081000)),
+  so [
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (less (add (sh2add (and_ (x 15) (num 3)) (num 0x20081fb0)) (num 0)) (num 0x20081ffd)),
+  so [
+      differ (add (x 15) (num 1)) (num 16),
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (at_least (num 15) (add (x 15) (num 1))),
+  so [
+      differ (add (x 15) (num 1)) (num 16),
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (at_least (add (x 13) (num 4)) (num 0x20000004)),
+  so [
+      differ (add (x 15) (num 1)) (num 16),
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (same (add (x 13) (num 4)) (add (sll (add (x 15) (num 1)) (num 2)) (num 0x20000000))),
+  soon [
+      differ (add (x 15) (num 1)) (num 16),
+      at_least (num 15) (x 15),
+      at_least (x 13) (num 0x20000004),
+      same (x 13) (add (sll (x 15) (num 2)) (num 0x20000000)) ]
+    (time 27 [ (11, sub (num 15) (add (x 15) (num 1))) ]) (time 16 [ (11, sub (num 15) (x 15)) ]) ]
+
+weighted_these :
+    each_once
+        (all_tasks program weighted_marks (to_return 1 weighted_calls [ (0x20000000, 68), (0x20081fb0, 16) ] []) 24 weighted_first weighted_stops)
+      ≡ weighted_left
+unfolding following counting calling short image program patience for_data weighted_marks weighted_facts weighted_most
+  weighted_first weighted_stops weighted_calls weighted_left
+weighted_these = refl
+
+weighted_solved : AllSolved weighted_left
+unfolding weighted_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+weighted_solved =
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000040),
+    (λ ρ s h. grind_qf (s.ram 4 0 0x20000040),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13, bit_and-le_right (eval ρ (x 15)) 3),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13, bit_and-le_right (eval ρ (x 15)) 3),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 15, s.reg 13), tt))))))))))
+
+weighted_returned : AllReturn program patience weighted_calls
+unfolding AllReturn weighted_calls
+weighted_returned = tt
+
+pub weighted_returns : Returns program patience weighted_callee
+unfolding following for_time image program weighted_marks weighted_callee weighted_first
+weighted_returns =
+    returns program weighted_marks 0x20080000 0x20000637 [ (2, 0x20081fc0) ] 1 24 [ (0x20000040, 4) ] [] weighted_facts weighted_most
+      [ (0x20000000, 68), (0x20081fb0, 16) ] [] weighted_calls weighted_stops weighted_left refl weighted_these weighted_solved weighted_returned
+
+unfoldable pub weighted_given : State → Type 0
+weighted_given s = (s.reg 2 ≡ 0x20081fc0) × (bytes s.ram 4 0x20000040 < 16)
+
+unfoldable pub weighted_cycles : State → ℕ
+weighted_cycles s = 194
+
+pub weighted_on_time : ReturnsInTime program patience 0x20080000 weighted_given weighted_cycles
+unfolding weighted_given weighted_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits weighted_callee weighted_marks weighted_facts weighted_most
+weighted_on_time =
+    on_time program weighted_marks 0x20080000 0x20000637 weighted_given weighted_cycles [ (2, 0x20081fc0) ] [ (0x20000040, 4) ] [] weighted_facts
+      weighted_most [ (0x20000000, 68), (0x20081fb0, 16) ] [] weighted_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), tt, (grind_qf (c.ram 4 0x20000040, c.fits 4 0x20000040, c.reg 2, c.small 2, g.0, g.1), (grind_qf (c.ram 4 0x20000040, c.fits 4 0x20000040, c.reg 2, c.small 2, g.0, g.1), tt)), grind_qf (c.ram 4 0x20000040, c.fits 4 0x20000040, c.reg 2, c.small 2, g.0, g.1))

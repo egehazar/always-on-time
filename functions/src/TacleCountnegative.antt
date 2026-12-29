@@ -1,0 +1,298 @@
+-- TacleCountnegative: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ
+from native.Bool use leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, add, sub, srl, divu, remu, same, differ, less, at_least, time, so, soon, short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x7b7, 0x2000, 0xa823, 0x6407, 0x8082, 0x6b7, 0x2000, 0xa603, 0x6506, 0x17b7,
+  0x1031, 0x8793, 0x4c77, 0x1713, 0x56, 0x9732, 0x4733, 0x20c7, 0x713, 0x517, 0x17b3, 0x2f7, 0x5593,
+  0x41f7, 0x6609, 0x613, 0xf9f6, 0x87a5, 0x8f8d, 0x9fd1, 0x7b3, 0x40f7, 0xa823, 0x64f6, 0xa503, 0x6506,
+  0x8082, 0x18b7, 0x1031, 0x6789, 0x813, 0x505, 0x313, 0x6905, 0x8893, 0x4c78, 0x8513, 0xf9f7, 0x637,
+  0x2000, 0x693, 0xfb08, 0x2783, 0x6506, 0x691, 0x9713, 0x57, 0x973e, 0x4733, 0x20f7, 0x713, 0x517,
+  0x17b3, 0x317, 0x5593, 0x41f7, 0x87a5, 0x8f8d, 0x9fc9, 0x7b3, 0x40f7, 0x2823, 0x64f6, 0x2783, 0x6506,
+  0xae23, 0xfef6, 0x97e3, 0xfd06, 0x8813, 0x506, 0x11e3, 0xfc68, 0x8082, 0x7b7, 0x2000, 0x8793, 0x7,
+  0x637, 0x2000, 0x1337, 0x1031, 0x6889, 0x8813, 0x6407, 0x2823, 0x6406, 0x313, 0x4c73, 0x8893, 0xf9f8,
+  0x8593, 0x507, 0x2703, 0x6506, 0x791, 0x1693, 0x57, 0x96ba, 0xc6b3, 0x20e6, 0x8693, 0x516, 0x9733,
+  0x266, 0xd513, 0x41f6, 0x8725, 0x8f09, 0x733, 0x317, 0x8733, 0x40e6, 0x2823, 0x64e6, 0x2703, 0x6506,
+  0xae23, 0xfee7, 0x96e3, 0xfcb7, 0x12e3, 0xfcf8, 0x8082, 0x737, 0x2000, 0x7b7, 0x2000, 0x2503, 0x64c7,
+  0xa683, 0x6447, 0x7b7, 0x2000, 0xa783, 0x6487, 0x737, 0x2000, 0x2703, 0x6407, 0x9536, 0x953e, 0x87b7,
+  0xffe8, 0x953a, 0x8793, 0x7227, 0x953e, 0x3533, 0xa0, 0x533, 0x40a0, 0x8082, 0x693, 0x505, 0x893,
+  0x6905, 0x4601, 0x4501, 0x4801, 0x4581, 0x8793, 0xfb06, 0xa031, 0x791, 0x95ba, 0x605, 0x8a63, 0xf6,
+  0x4398, 0x5ae3, 0xfe07, 0x791, 0x983a, 0x505, 0x9ae3, 0xfef6, 0x8693, 0x506, 0x9ee3, 0xfd16, 0x8b7,
+  0x2000, 0x6b7, 0x2000, 0x737, 0x2000, 0x7b7, 0x2000, 0xa623, 0x64b8, 0xa223, 0x64c6, 0x2423, 0x6507,
+  0xa023, 0x64a7, 0x8082, 0x537, 0x2000, 0x513, 0x5, 0xbf79, 0x1141, 0xc422, 0x437, 0x2000, 0x513, 0x4,
+  0x7b7, 0x2000, 0xc606, 0xa823, 0x6407, 0x3569, 0x513, 0x4, 0x3741, 0x4422, 0x40b2, 0x141, 0xbf3d, 0x0,
+  0x9593, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75, 0xc63, 0x1206, 0x8e63, 0x1206, 0x1713, 0x95, 0x9793,
+  0x95, 0x293, 0xff0, 0xe63, 0xe56, 0x8663, 0x1056, 0x8319, 0x8399, 0x1713, 0x29a7, 0x9793, 0x29a7,
+  0x5463, 0x5, 0x733, 0x40e0, 0x4365, 0xd463, 0x5, 0x7b3, 0x40f0, 0x6763, 0x6d6, 0x5b3, 0x40d6, 0xff63,
+  0xe65, 0xd533, 0x40b7, 0x15b3, 0xb5, 0xb5b3, 0xf5, 0x8d4d, 0x972a, 0xc775, 0x5693, 0x41f7, 0x8f35,
+  0x8f15, 0x1513, 0x6007, 0x1733, 0xa7, 0x156d, 0x8e09, 0x5513, 0x4887, 0x713, 0x7f7, 0x972a, 0x5563,
+  0x207, 0x7a63, 0x56, 0x7633, 0x8d6, 0x65e, 0x706, 0x8325, 0x533, 0xc7, 0x8082, 0x5563, 0x6, 0x9513,
+  0x1f6, 0x8082, 0xf533, 0x8d2, 0x55e, 0x8082, 0x8305, 0x605, 0xbfd9, 0x1, 0x8533, 0x40c6, 0x7963,
+  0x865, 0x55b3, 0x40a7, 0x9533, 0xa5, 0x3533, 0xe5, 0x8dc9, 0x97ae, 0xc3c9, 0xd613, 0x41f7, 0x8fb1,
+  0x8f91, 0x9593, 0x6007, 0x97b3, 0xb7, 0x15ed, 0x8e8d, 0xd593, 0x4887, 0x8793, 0x7f7, 0x97ae, 0xd563,
+  0x207, 0xfa63, 0x56, 0xf6b3, 0x8c6, 0x6de, 0x786, 0x83a5, 0x8533, 0xd7, 0x8082, 0xd563, 0x6, 0x1513,
+  0x1f6, 0x8082, 0xf533, 0x8c2, 0x55e, 0x8082, 0x8385, 0x685, 0xbfd9, 0xeb05, 0x9763, 0x256, 0xe785,
+  0x47b3, 0xb5, 0x83fd, 0xc38d, 0x557d, 0x8082, 0xef89, 0x1c63, 0x56, 0xeb19, 0x4733, 0xb5, 0x837d,
+  0xc719, 0x557d, 0x8082, 0xe299, 0x81dd, 0x5de, 0x852e, 0x8082, 0x4501, 0x8082, 0x0, 0xd463, 0x5,
+  0x1513, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75, 0x293, 0xff0, 0xce25, 0xc6c1, 0xd63, 0x856, 0x8463,
+  0xa56, 0x5813, 0x41f5, 0x1713, 0x85, 0x9793, 0x85, 0x1713, 0x29f7, 0x9793, 0x29f7, 0x5b3, 0x2f7,
+  0x3733, 0x2f7, 0x1513, 0x6007, 0x1733, 0xa7, 0x8e09, 0x9636, 0x613, 0xf826, 0x5963, 0x2c0, 0x35b3,
+  0xb0, 0x8f4d, 0x5593, 0x4887, 0x972e, 0x713, 0x7f7, 0x5c63, 0x7, 0x5063, 0x256, 0x7633, 0x906, 0x65e,
+  0x706, 0x8325, 0x533, 0xc7, 0x8082, 0x8305, 0x605, 0xb7e5, 0x1513, 0x1f8, 0x8082, 0xf533, 0x902,
+  0x55e, 0x8082, 0x9063, 0x256, 0x9793, 0x95, 0xc399, 0x852e, 0x8082, 0x557d, 0x8082, 0x1763, 0x56,
+  0x1593, 0x95, 0xe191, 0x557d, 0x8082, 0x817d, 0x57e, 0x8082, 0x1713, 0x95, 0xff6d, 0x9ce3, 0xfe56,
+  0x9793, 0x95, 0xfbf9, 0x8082, 0x9793, 0x95, 0xf7f9, 0x857d, 0xf533, 0x8a2, 0x55e, 0x8082, 0x1, 0x1513,
+  0x6005, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- countnegative_main: at most 3741 cycles.
+unfoldable countnegative_main_marks : Marks
+countnegative_main_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub countnegative_main_facts : List Fact
+countnegative_main_facts = []
+
+unfoldable pub countnegative_main_most : Span
+countnegative_main_most = time 3738 []
+
+unfoldable pub countnegative_main_callee : Callee
+countnegative_main_callee =
+    callee 0x200401a6 0x20000537 [] [] [] countnegative_main_facts countnegative_main_most [ (0x20000640, 16) ] []
+
+unfoldable countnegative_main_first : Stop
+countnegative_main_first =
+    called 0x200401a6 [] [] [] countnegative_main_facts countnegative_main_most
+
+unfoldable countnegative_main_stops : List Stop
+countnegative_main_stops = [
+  record {
+    at = 0x2004015c;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (17, num 0x20000690),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+        at_least (x 13) (num 0x20000050),
+        at_least (num 0x20000640) (x 13) ];
+      notes = []; age = 0;
+    };
+    most = time 194 [ (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ];
+  },
+  record {
+    at = 0x2004016c;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (17, num 0x20000690),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+        at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+        same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+        at_least (x 13) (num 0x20000050),
+        at_least (num 0x20000640) (x 13) ];
+      notes = []; age = 0;
+    };
+    most = time 20 [ (9, srl (sub (sub (x 13) (x 15)) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ];
+  } ]
+
+unfoldable countnegative_main_calls : List Callee
+countnegative_main_calls = []
+
+unfoldable countnegative_main_left : List Task
+countnegative_main_left = [
+  so [
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (same (remu (sub (sub (x 13) (add (x 13) (num 0xffffffb0))) (num 4)) (num 4)) (num 0)),
+  so [
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (at_least (num 76) (sub (sub (x 13) (add (x 13) (num 0xffffffb0))) (num 4))),
+  soon [
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (time 23 [ (9, srl (sub (sub (x 13) (add (x 13) (num 0xffffffb0))) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]) (time 194 [ (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]),
+  so [
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (at_least (add (x 15) (num 0)) (num 0x20000000)),
+  so [
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (less (add (x 15) (num 0)) (num 0x2003fffd)),
+  soon [
+      differ (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (time 28 [ (9, srl (sub (sub (x 13) (add (x 15) (num 4))) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]) (time 20 [ (9, srl (sub (sub (x 13) (x 15)) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]),
+  so [
+      differ (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (same (remu (sub (sub (x 13) (add (x 15) (num 4))) (num 4)) (num 4)) (num 0)),
+  so [
+      differ (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (at_least (num 76) (sub (sub (x 13) (add (x 15) (num 4))) (num 4))),
+  soon [
+      differ (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (time 29 [ (9, srl (sub (sub (x 13) (add (x 15) (num 4))) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]) (time 20 [ (9, srl (sub (sub (x 13) (x 15)) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]),
+  so [
+      differ (add (x 13) (num 80)) (num 0x20000690),
+      same (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (same (remu (sub (num 0x20000640) (add (x 13) (num 80))) (num 80)) (num 0)),
+  so [
+      differ (add (x 13) (num 80)) (num 0x20000690),
+      same (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (at_least (add (x 13) (num 80)) (num 0x20000050)),
+  so [
+      differ (add (x 13) (num 80)) (num 0x20000690),
+      same (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (at_least (num 0x20000640) (add (x 13) (num 80))),
+  soon [
+      differ (add (x 13) (num 80)) (num 0x20000690),
+      same (x 13) (add (x 15) (num 4)),
+      same (remu (sub (sub (x 13) (x 15)) (num 4)) (num 4)) (num 0),
+      at_least (num 76) (sub (sub (x 13) (x 15)) (num 4)),
+      same (remu (sub (num 0x20000640) (x 13)) (num 80)) (num 0),
+      at_least (x 13) (num 0x20000050),
+      at_least (num 0x20000640) (x 13) ]
+    (time 206 [ (186, divu (sub (num 0x20000640) (add (x 13) (num 80))) (num 80)) ]) (time 20 [ (9, srl (sub (sub (x 13) (x 15)) (num 4)) (num 2)), (186, divu (sub (num 0x20000640) (x 13)) (num 80)) ]) ]
+
+countnegative_main_these :
+    each_once
+        (all_tasks program countnegative_main_marks (to_return 1 countnegative_main_calls [ (0x20000640, 16) ] []) 18 countnegative_main_first countnegative_main_stops)
+      ≡ countnegative_main_left
+unfolding following counting calling short image program patience for_data countnegative_main_marks countnegative_main_facts countnegative_main_most
+  countnegative_main_first countnegative_main_stops countnegative_main_calls countnegative_main_left
+countnegative_main_these = refl
+
+countnegative_main_solved : AllSolved countnegative_main_left
+unfolding countnegative_main_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+countnegative_main_solved =
+    (λ ρ s h. grind_qf (s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 13),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 13, s.reg 15), tt)))))))))))))
+
+countnegative_main_returned : AllReturn program patience countnegative_main_calls
+unfolding AllReturn countnegative_main_calls
+countnegative_main_returned = tt
+
+pub countnegative_main_returns : Returns program patience countnegative_main_callee
+unfolding following for_time image program countnegative_main_marks countnegative_main_callee countnegative_main_first
+countnegative_main_returns =
+    returns program countnegative_main_marks 0x200401a6 0x20000537 [] 1 18 [] [] countnegative_main_facts countnegative_main_most
+      [ (0x20000640, 16) ] [] countnegative_main_calls countnegative_main_stops countnegative_main_left refl countnegative_main_these countnegative_main_solved countnegative_main_returned
+
+unfoldable pub countnegative_main_given : State → Type 0
+countnegative_main_given s = Unit
+
+unfoldable pub countnegative_main_cycles : State → ℕ
+countnegative_main_cycles s = 3741
+
+pub countnegative_main_on_time : ReturnsInTime program patience 0x200401a6 countnegative_main_given countnegative_main_cycles
+unfolding countnegative_main_given countnegative_main_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits countnegative_main_callee countnegative_main_marks countnegative_main_facts countnegative_main_most
+countnegative_main_on_time =
+    on_time program countnegative_main_marks 0x200401a6 0x20000537 countnegative_main_given countnegative_main_cycles [] [] [] countnegative_main_facts
+      countnegative_main_most [ (0x20000640, 16) ] [] countnegative_main_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, tt, grind_qf)

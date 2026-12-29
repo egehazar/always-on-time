@@ -1,0 +1,1050 @@
+-- Sha1: written by find/, checked by AnTT.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from ontime.Calls use AllReturn, Regs_at, Returns
+from ontime.Digits use binary_digits
+from ontime.Function use
+    ReturnsInTime, Tables_at, Words_at, all_tasks, as_noted, called, callee, calling, for_data,
+    for_time, lies_in_memory, on_time, returns, to_return
+from ontime.Meaning use apply, extend, passes, signed
+from ontime.Rule use Memory, memory_of
+from ontime.Runs use State
+from ontime.Short use
+    num, x, at_call, add, sub, sll, srl, remu, sh2add, same, differ, less, at_least, time, so, soon,
+    short
+from ontime.Symbolic use AllHold, Fact, Holds, Marks, eval, following
+from ontime.Timed use AllSolved, Callee, Solved, Span, Stop, Task, counting, each_once, total, worth
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- The finished program, as the compiler left it, from address 0x20040000 on.
+unfoldable pub image : List ℕ
+image = [
+  0x2b7, 0x2007, 0x8282, 0x1101, 0xca26, 0xc64e, 0xce06, 0x47bd, 0x89aa, 0x872a, 0x84ae, 0xf563, 0x4c7,
+  0x6b3, 0x40a0, 0xc84a, 0xc452, 0x8a8d, 0xcc22, 0x933, 0x40d6, 0x8a2a, 0xce89, 0x8a33, 0xa6, 0x87ae,
+  0x8390, 0x705, 0x785, 0xfa3, 0xfec7, 0x1be3, 0xfeea, 0x84b3, 0xd5, 0xf793, 0x34, 0x7413, 0xffc9,
+  0xcf85, 0x94a2, 0x733, 0x144, 0x7613, 0x39, 0x4462, 0x4942, 0x4a22, 0x177d, 0x87a6, 0x8f05, 0x5b3,
+  0x96, 0xca01, 0x8390, 0x785, 0x6b3, 0xf7, 0x8a90, 0x9be3, 0xfef5, 0x40f2, 0x44d2, 0x854e, 0x49b2,
+  0x6105, 0x8082, 0x5613, 0x29, 0x85a6, 0x8552, 0x2011, 0xb7c9, 0x737, 0x2000, 0x713, 0x7, 0x7793, 0x76,
+  0xc7b3, 0x20e7, 0x439c, 0x4198, 0x8782, 0x605, 0xc118, 0x793, 0xff85, 0x1661, 0x8793, 0x207, 0xc611,
+  0xc398, 0x1661, 0x8793, 0x207, 0xfe65, 0xc398, 0x8082, 0x41d4, 0x793, 0xff45, 0xc118, 0x609, 0x8736,
+  0xbff9, 0x60d, 0xc118, 0x793, 0xff05, 0xbfd1, 0x41d4, 0x793, 0xfec5, 0xc118, 0x611, 0x8736, 0xb7d9,
+  0x615, 0xc118, 0x793, 0xfe85, 0xbf75, 0x41d4, 0x793, 0xfe45, 0xc118, 0x619, 0x8736, 0xb77d, 0x41d4,
+  0x793, 0xffc5, 0xc118, 0x8736, 0xb74d, 0x87aa, 0x167d, 0xc398, 0xb755, 0x471d, 0x87aa, 0x7763, 0x6c7,
+  0xf693, 0xff5, 0x9713, 0x86, 0x9736, 0x1813, 0x107, 0x7693, 0x35, 0x9742, 0xcaa5, 0xf813, 0xff5,
+  0x8023, 0x107, 0x785, 0xf693, 0x37, 0xfafd, 0x962a, 0x8e1d, 0x5693, 0x56, 0xc2b5, 0x9813, 0x56,
+  0x983e, 0x88be, 0xc398, 0xc3d8, 0xc798, 0xc7d8, 0xcb98, 0xcbd8, 0xcf98, 0xcfd8, 0x8793, 0x207, 0x96e3,
+  0xff07, 0x696, 0x96c6, 0x5793, 0x26, 0x8b9d, 0xc395, 0xc7b3, 0x20d7, 0xc298, 0x691, 0x9ee3, 0xfed7,
+  0x8a0d, 0x9de1, 0x8733, 0xc7, 0xc611, 0x8b8c, 0x785, 0x9ee3, 0xfee7, 0x8082, 0x8082, 0x87b6, 0x8a0d,
+  0xb7e5, 0x5693, 0x56, 0xf6c5, 0x5793, 0x26, 0x86aa, 0xb7f1, 0x86be, 0xb7c1, 0x714d, 0x2623, 0x1481,
+  0x2423, 0x1491, 0x2223, 0x1521, 0x8f8a, 0x713, 0x1c5, 0x878a, 0x90, 0x4314, 0x791, 0x711, 0xae23,
+  0xfed7, 0x1be3, 0xfef6, 0x5f52, 0x5ee2, 0x56f2, 0x4e22, 0x4332, 0x48c2, 0x4852, 0x45e2, 0x42f2,
+  0x8413, 0x100f, 0x87fe, 0xa011, 0x82b2, 0x5390, 0x4398, 0x83b6, 0x791, 0x8f31, 0x4733, 0x1e7, 0x46b3,
+  0x1c7, 0xdfd4, 0x8e1a, 0x8f76, 0x8346, 0x8e9e, 0x88c2, 0x882e, 0x8596, 0x1ee3, 0xfcf4, 0x2303, 0x5,
+  0x2883, 0x45, 0x2803, 0x85, 0x454c, 0x4910, 0x84b7, 0x5a82, 0x869a, 0x83c6, 0x8f42, 0x82ae, 0x8432,
+  0x8493, 0x9994, 0x8913, 0x50f, 0x8efe, 0xa021, 0x82fa, 0x86ba, 0x8f72, 0xae03, 0xe, 0xd713, 0x61b6,
+  0x47b3, 0x5f, 0xf7b3, 0x77, 0x9726, 0x9772, 0xc7b3, 0x57, 0x973e, 0xe91, 0x9722, 0xde13, 0x6023,
+  0x8416, 0x83b6, 0x1ae3, 0xfdd9, 0xf4b7, 0x6ed9, 0x8493, 0xba14, 0x393, 0x501, 0x8913, 0xa0f, 0xa021,
+  0x8f72, 0x873e, 0x8e76, 0xa403, 0x3, 0xc7b3, 0x1c6, 0x5e93, 0x61b7, 0x9ea6, 0xc7b3, 0x1e7, 0x97f6,
+  0x97a2, 0x391, 0xde93, 0x6026, 0x9796, 0x86ba, 0x82fa, 0x1ce3, 0xfc79, 0xc4b7, 0x8f1b, 0x8913, 0xf0f,
+  0x8493, 0xcdc4, 0x393, 0xa01, 0xa021, 0x8e76, 0x87b6, 0x8e96, 0xa403, 0x3, 0xe6b3, 0x1ce, 0xd293,
+  0x61b7, 0x8ef9, 0xffb3, 0x1ce, 0x92a6, 0x92a2, 0xe6b3, 0x1f6, 0x9696, 0x391, 0x5293, 0x6027, 0x96fa,
+  0x873e, 0x8f72, 0x19e3, 0xfc79, 0xc437, 0xca62, 0x413, 0x1d64, 0xf13, 0xf01, 0xa021, 0x8e96, 0x86ba,
+  0x82fe, 0x2383, 0xf, 0xc733, 0x57, 0xdf93, 0x61b6, 0x9fa2, 0x4733, 0x1d7, 0x977e, 0x971e, 0xf11,
+  0x284, 0xdf93, 0x6027, 0x9772, 0x87b6, 0x8e76, 0x9be3, 0xfde4, 0x2403, 0x14c1, 0x933a, 0x98b6, 0x987e,
+  0x9596, 0x9676, 0x2023, 0x65, 0x2223, 0x115, 0x2423, 0x105, 0xc54c, 0xc910, 0x2483, 0x1481, 0x2903,
+  0x1441, 0x6171, 0x8082, 0x8189, 0xcd91, 0xc5b3, 0x20a5, 0x8110, 0x8174, 0x8158, 0x813c, 0x8970,
+  0x8914, 0x8938, 0x895c, 0x511, 0x97e3, 0xfea5, 0x8082, 0x8737, 0x2000, 0x2537, 0x6745, 0xb5b7, 0xefcd,
+  0xe637, 0x98ba, 0x56b7, 0x1032, 0xe7b7, 0xc3d2, 0x713, 0x87, 0x8793, 0x1f07, 0x513, 0x3015, 0x8593,
+  0xb895, 0x613, 0xcfe6, 0x8693, 0x4766, 0xcb1c, 0x2a23, 0x7, 0x2c23, 0x7, 0xc308, 0xc34c, 0xc710,
+  0xc754, 0x793, 0x1c7, 0x713, 0x5c7, 0xa023, 0x7, 0x791, 0x9de3, 0xfee7, 0x8082, 0x9dd1, 0xa803, 0x86,
+  0x42dc, 0x88aa, 0x87b3, 0x4107, 0xd533, 0xab7, 0x733, 0xa8, 0x7163, 0x2e8, 0x87c2, 0x4298, 0x863e,
+  0x785, 0x9732, 0x8310, 0x8733, 0x4107, 0x9746, 0xfa3, 0xfec7, 0x4698, 0x972a, 0xe4e3, 0xfee7, 0xc698,
+  0x8082, 0x495c, 0x4d18, 0x7179, 0x66b3, 0x20f6, 0xb7b3, 0xf6, 0x973e, 0x5793, 0x1d6, 0xd04a, 0xce4e,
+  0xc85a, 0xd606, 0x97ba, 0xcd1c, 0xc954, 0x793, 0x3f0, 0x89aa, 0x8b2e, 0x913, 0x1c5, 0xdb63, 0x6c7,
+  0xca56, 0xa93, 0xfc06, 0xc65e, 0xdb93, 0x6a, 0xcc52, 0x8a13, 0x1b, 0xa1a, 0xd226, 0xc462, 0xd422,
+  0x9a2e, 0x8c2e, 0x913, 0x1c5, 0x493, 0x5c5, 0x613, 0x400, 0x85e2, 0x854a, 0x844a, 0x3e49, 0x8010,
+  0x8074, 0x8058, 0x803c, 0x8870, 0x8814, 0x8838, 0x885c, 0x411, 0x17e3, 0xfe94, 0x854e, 0xc13, 0x40c,
+  0x3315, 0x1be3, 0xfd4c, 0x7b3, 0x4170, 0x79a, 0x8633, 0x157, 0x5422, 0x5492, 0x4a62, 0x4ad2, 0x4bb2,
+  0x4c22, 0xb13, 0x40b, 0xb33, 0x40fb, 0x50b2, 0x49f2, 0x85da, 0x854a, 0x4b42, 0x5902, 0x6145, 0xb689,
+  0x1101, 0xc452, 0x2a03, 0x145, 0xcc22, 0x413, 0x1c5, 0x5793, 0x3a, 0xf793, 0x3f7, 0xc84a, 0xc64e,
+  0x733, 0xf4, 0xce06, 0xca26, 0x693, 0xf800, 0x2983, 0x185, 0x785, 0x613, 0x380, 0x8b14, 0x892a, 0x533,
+  0xf4, 0x5463, 0x6f6, 0x613, 0x400, 0x8e1d, 0x4581, 0x3139, 0x493, 0x5c9, 0x87a2, 0x838c, 0x83f0,
+  0x83d4, 0x83b8, 0x8bec, 0x8b90, 0x8bb4, 0x8bd8, 0x791, 0x97e3, 0xfe97, 0x854a, 0x3171, 0x8522, 0x613,
+  0x380, 0x4581, 0x36d5, 0x8010, 0x8074, 0x8058, 0x803c, 0x8870, 0x8814, 0x8838, 0x885c, 0x411, 0x17e3,
+  0xfe94, 0x4462, 0x2a23, 0x539, 0x2c23, 0x549, 0x40f2, 0x44d2, 0x49b2, 0x4a22, 0x854a, 0x4942, 0x6105,
+  0xb989, 0x8e1d, 0x4581, 0x367d, 0x493, 0x5c9, 0xb7d9, 0x1101, 0x72f9, 0xcc22, 0xca26, 0xc84a, 0xc64e,
+  0xce06, 0x6989, 0x9116, 0x87b3, 0x29, 0x84aa, 0x842e, 0x8933, 0x4137, 0x2883, 0x84, 0x2303, 0x44,
+  0x633, 0x4113, 0x5633, 0xb36, 0x85b3, 0xc8, 0xf263, 0x2b8, 0x2803, 0x4, 0x6789, 0x978a, 0x8733,
+  0x4137, 0x7b3, 0x118, 0x982e, 0x8394, 0x785, 0x705, 0xfa3, 0xfed7, 0x9be3, 0xff07, 0xc40c, 0x8663,
+  0x68, 0x85ca, 0x8526, 0x3581, 0xbf75, 0x8526, 0x35fd, 0x6289, 0x9116, 0x40f2, 0x4462, 0x44d2, 0x4942,
+  0x49b2, 0x6105, 0x8082, 0x1101, 0x737, 0x2000, 0x67a1, 0x8537, 0x2000, 0x713, 0x207, 0x179d, 0x4c,
+  0x513, 0x85, 0xce06, 0xc602, 0xc23a, 0xc43e, 0x379d, 0x40f2, 0x6105, 0x8082, 0x87b7, 0x2000, 0x8793,
+  0x87, 0x4be8, 0x4fb8, 0x7b7, 0xfffc, 0x8793, 0xc87, 0x953a, 0x953e, 0x3533, 0xa0, 0x8082, 0x1141,
+  0xc606, 0x33a9, 0x3f55, 0x87b7, 0x2000, 0x8793, 0x87, 0x4be8, 0x4fb8, 0x40b2, 0x7b7, 0xfffc, 0x8793,
+  0xc87, 0x953a, 0x953e, 0x3533, 0xa0, 0x141, 0x8082, 0x9593, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75,
+  0xc63, 0x1206, 0x8e63, 0x1206, 0x1713, 0x95, 0x9793, 0x95, 0x293, 0xff0, 0xe63, 0xe56, 0x8663, 0x1056,
+  0x8319, 0x8399, 0x1713, 0x29a7, 0x9793, 0x29a7, 0x5463, 0x5, 0x733, 0x40e0, 0x4365, 0xd463, 0x5,
+  0x7b3, 0x40f0, 0x6763, 0x6d6, 0x5b3, 0x40d6, 0xff63, 0xe65, 0xd533, 0x40b7, 0x15b3, 0xb5, 0xb5b3,
+  0xf5, 0x8d4d, 0x972a, 0xc775, 0x5693, 0x41f7, 0x8f35, 0x8f15, 0x1513, 0x6007, 0x1733, 0xa7, 0x156d,
+  0x8e09, 0x5513, 0x4887, 0x713, 0x7f7, 0x972a, 0x5563, 0x207, 0x7a63, 0x56, 0x7633, 0x8d6, 0x65e,
+  0x706, 0x8325, 0x533, 0xc7, 0x8082, 0x5563, 0x6, 0x9513, 0x1f6, 0x8082, 0xf533, 0x8d2, 0x55e, 0x8082,
+  0x8305, 0x605, 0xbfd9, 0x1, 0x8533, 0x40c6, 0x7963, 0x865, 0x55b3, 0x40a7, 0x9533, 0xa5, 0x3533, 0xe5,
+  0x8dc9, 0x97ae, 0xc3c9, 0xd613, 0x41f7, 0x8fb1, 0x8f91, 0x9593, 0x6007, 0x97b3, 0xb7, 0x15ed, 0x8e8d,
+  0xd593, 0x4887, 0x8793, 0x7f7, 0x97ae, 0xd563, 0x207, 0xfa63, 0x56, 0xf6b3, 0x8c6, 0x6de, 0x786,
+  0x83a5, 0x8533, 0xd7, 0x8082, 0xd563, 0x6, 0x1513, 0x1f6, 0x8082, 0xf533, 0x8c2, 0x55e, 0x8082,
+  0x8385, 0x685, 0xbfd9, 0xeb05, 0x9763, 0x256, 0xe785, 0x47b3, 0xb5, 0x83fd, 0xc38d, 0x557d, 0x8082,
+  0xef89, 0x1c63, 0x56, 0xeb19, 0x4733, 0xb5, 0x837d, 0xc719, 0x557d, 0x8082, 0xe299, 0x81dd, 0x5de,
+  0x852e, 0x8082, 0x4501, 0x8082, 0x0, 0xd463, 0x5, 0x1513, 0x69f5, 0x460b, 0x1d75, 0xc68b, 0x1d75,
+  0x293, 0xff0, 0xce25, 0xc6c1, 0xd63, 0x856, 0x8463, 0xa56, 0x5813, 0x41f5, 0x1713, 0x85, 0x9793, 0x85,
+  0x1713, 0x29f7, 0x9793, 0x29f7, 0x5b3, 0x2f7, 0x3733, 0x2f7, 0x1513, 0x6007, 0x1733, 0xa7, 0x8e09,
+  0x9636, 0x613, 0xf826, 0x5963, 0x2c0, 0x35b3, 0xb0, 0x8f4d, 0x5593, 0x4887, 0x972e, 0x713, 0x7f7,
+  0x5c63, 0x7, 0x5063, 0x256, 0x7633, 0x906, 0x65e, 0x706, 0x8325, 0x533, 0xc7, 0x8082, 0x8305, 0x605,
+  0xb7e5, 0x1513, 0x1f8, 0x8082, 0xf533, 0x902, 0x55e, 0x8082, 0x9063, 0x256, 0x9793, 0x95, 0xc399,
+  0x852e, 0x8082, 0x557d, 0x8082, 0x1763, 0x56, 0x1593, 0x95, 0xe191, 0x557d, 0x8082, 0x817d, 0x57e,
+  0x8082, 0x1713, 0x95, 0xff6d, 0x9ce3, 0xfe56, 0x9793, 0x95, 0xfbf9, 0x8082, 0x9793, 0x95, 0xf7f9,
+  0x857d, 0xf533, 0x8a2, 0x55e, 0x8082, 0x1, 0x1513, 0x6005, 0x8082 ]
+
+unfoldable pub program : Memory
+program = memory_of 0x20040000 image
+
+-- How long a device can keep the processor waiting at each access, by its address.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+-- sha_transform: at most 2752 cycles, with sp = 0x20081ff0 at the call.
+-- Given at the call: buffer(a0, 92).
+unfoldable sha_transform_marks : Marks
+sha_transform_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. cond (eqb pc 0x200401d4) (0x20081ea0, 64) (cond (eqb pc 0x200401f8) (0x20081000, 4096) (cond (eqb pc 0x200401fa) (0x20081000, 4096) (cond (eqb pc 0x2004020a) (0x20081ee0, 256) (cond (eqb pc 0x2004024e) (0x20081000, 4096) (cond (eqb pc 0x20040290) (0x20081000, 4096) (cond (eqb pc 0x200402ce) (0x20081000, 4096) (cond (eqb pc 0x2004030e) (0x20081000, 4096) (for_data)))))))))
+      (λ pc. none)
+
+unfoldable pub sha_transform_facts : List Fact
+sha_transform_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+  same (num 0x20081ff0) (at_call 2) ]
+
+unfoldable pub sha_transform_most : Span
+sha_transform_most = time 2750 []
+
+unfoldable pub sha_transform_callee : Callee
+sha_transform_callee =
+    callee 0x200401b6 0x714d [ (2, 0x20081ff0) ] [] [] sha_transform_facts sha_transform_most [ (0x20000000, 262144), (0x20081ea0, 336) ] []
+
+unfoldable sha_transform_first : Stop
+sha_transform_first =
+    called 0x200401b6 [ (2, 0x20081ff0) ] [] [] sha_transform_facts sha_transform_most
+
+unfoldable sha_transform_stops : List Stop
+sha_transform_stops = [
+  record {
+    at = 0x200401ce;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (10, at_call 10),
+        (12, num 0x20081ee0),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27),
+        (31, num 0x20081ea0) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+        at_least (x 14) (add (at_call 10) (num 28)),
+        at_least (x 15) (num 0x20081ea0),
+        at_least (num 0x20081edc) (x 15),
+        same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ];
+      notes = []; age = 0;
+    };
+    most = time 2652 [ (6, srl (sub (num 0x20081edc) (x 15)) (num 2)) ];
+  },
+  record {
+    at = 0x200401f8;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (8, num 0x20081fa0),
+        (10, at_call 10),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27),
+        (31, num 0x20081ea0) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+        at_least (x 15) (num 0x20081ea0),
+        at_least (num 0x20081f9c) (x 15) ];
+      notes = []; age = 0;
+    };
+    most = time 1499 [ (18, srl (sub (num 0x20081f9c) (x 15)) (num 2)) ];
+  },
+  record {
+    at = 0x2004024e;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (9, num 0x5a827999),
+        (10, at_call 10),
+        (18, num 0x20081ef0),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27),
+        (31, num 0x20081ea0) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+        at_least (x 29) (num 0x20081ea0),
+        at_least (num 0x20081eec) (x 29) ];
+      notes = []; age = 0;
+    };
+    most = time 1122 [ (18, srl (sub (num 0x20081eec) (x 29)) (num 2)) ];
+  },
+  record {
+    at = 0x20040290;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (9, num 0x6ed9eba1),
+        (10, at_call 10),
+        (18, num 0x20081f40),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27),
+        (31, num 0x20081ea0) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+        at_least (x 7) (num 0x20081ef0),
+        at_least (num 0x20081f3c) (x 7) ];
+      notes = []; age = 0;
+    };
+    most = time 778 [ (17, srl (sub (num 0x20081f3c) (x 7)) (num 2)) ];
+  },
+  record {
+    at = 0x200402ce;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (9, num 0x8f1bbcdc),
+        (10, at_call 10),
+        (18, num 0x20081f90),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+        at_least (x 7) (num 0x20081f40),
+        at_least (num 0x20081f8c) (x 7) ];
+      notes = []; age = 0;
+    };
+    most = time 395 [ (19, srl (sub (num 0x20081f8c) (x 7)) (num 2)) ];
+  },
+  record {
+    at = 0x2004030e;
+    known = record {
+      regs = as_noted [ 1 ]
+      ++ [
+        (2, num 0x20081ea0),
+        (3, at_call 3),
+        (4, at_call 4),
+        (8, num 0xca62c1d6),
+        (10, at_call 10),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [ (0x20081fe4, 4, at_call 18), (0x20081fe8, 4, at_call 9), (0x20081fec, 4, at_call 8) ];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+        same (num 0x20081ff0) (at_call 2),
+        same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+        at_least (x 30) (num 0x20081f90),
+        at_least (num 0x20081fdc) (x 30) ];
+      notes = []; age = 0;
+    };
+    most = time 30 [ (18, srl (sub (num 0x20081fdc) (x 30)) (num 2)) ];
+  } ]
+
+unfoldable sha_transform_calls : List Callee
+sha_transform_calls = []
+
+unfoldable sha_transform_left : List Task
+sha_transform_left = [
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 28)) (add (at_call 10) (num 28))),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (same (add (at_call 10) (num 28)) (sub (add (at_call 10) (num 0x20081ea0)) (num 0x20081e84))),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (at_least (add (x 14) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (less (add (x 14) (num 0)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (at_least (add (add (x 15) (num 4)) (num 0xfffffffc)) (num 0x20081ea0)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (less (add (add (x 15) (num 4)) (num 0xfffffffc)) (num 0x20081edd)),
+  so [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (same (remu (sub (num 0x20081edc) (add (x 15) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (at_least (add (x 14) (num 4)) (add (at_call 10) (num 28))),
+  so [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (at_least (add (x 15) (num 4)) (num 0x20081ea0)),
+  so [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (at_least (num 0x20081edc) (add (x 15) (num 4))),
+  so [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (same (add (x 14) (num 4)) (sub (add (at_call 10) (add (x 15) (num 4))) (num 0x20081e84))),
+  soon [
+      differ (num 0x20081ee0) (add (x 15) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92),
+      same (remu (sub (num 0x20081edc) (x 15)) (num 4)) (num 0),
+      at_least (x 14) (add (at_call 10) (num 28)),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081edc) (x 15),
+      same (x 14) (sub (add (at_call 10) (x 15)) (num 0x20081e84)) ]
+    (time 2658 [ (6, srl (sub (num 0x20081edc) (add (x 15) (num 4))) (num 2)) ]) (time 2652 [ (6, srl (sub (num 0x20081edc) (x 15)) (num 2)) ]),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (at_least (add (x 15) (num 32)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (less (add (x 15) (num 32)) (num 0x20081ffd)),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (at_least (add (x 15) (num 0)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (less (add (x 15) (num 0)) (num 0x20081ffd)),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (at_least (add (add (x 15) (num 4)) (num 60)) (num 0x20081ee0)),
+  so [
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (less (add (add (x 15) (num 4)) (num 60)) (num 0x20081fdd)),
+  so [
+      differ (num 0x20081fa0) (add (x 15) (num 4)),
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (same (remu (sub (num 0x20081f9c) (add (x 15) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081fa0) (add (x 15) (num 4)),
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (at_least (add (x 15) (num 4)) (num 0x20081ea0)),
+  so [
+      differ (num 0x20081fa0) (add (x 15) (num 4)),
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (at_least (num 0x20081f9c) (add (x 15) (num 4))),
+  soon [
+      differ (num 0x20081fa0) (add (x 15) (num 4)),
+      same (remu (sub (num 0x20081f9c) (x 15)) (num 4)) (num 0),
+      at_least (x 15) (num 0x20081ea0),
+      at_least (num 0x20081f9c) (x 15) ]
+    (time 1517 [ (18, srl (sub (num 0x20081f9c) (add (x 15) (num 4))) (num 2)) ]) (time 1499 [ (18, srl (sub (num 0x20081f9c) (x 15)) (num 2)) ]),
+  so [
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (at_least (add (x 29) (num 0)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (less (add (x 29) (num 0)) (num 0x20081ffd)),
+  so [
+      differ (num 0x20081ef0) (add (x 29) (num 4)),
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (same (remu (sub (num 0x20081eec) (add (x 29) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081ef0) (add (x 29) (num 4)),
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (at_least (add (x 29) (num 4)) (num 0x20081ea0)),
+  so [
+      differ (num 0x20081ef0) (add (x 29) (num 4)),
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (at_least (num 0x20081eec) (add (x 29) (num 4))),
+  soon [
+      differ (num 0x20081ef0) (add (x 29) (num 4)),
+      same (remu (sub (num 0x20081eec) (x 29)) (num 4)) (num 0),
+      at_least (x 29) (num 0x20081ea0),
+      at_least (num 0x20081eec) (x 29) ]
+    (time 1140 [ (18, srl (sub (num 0x20081eec) (add (x 29) (num 4))) (num 2)) ]) (time 1122 [ (18, srl (sub (num 0x20081eec) (x 29)) (num 2)) ]),
+  so [
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (at_least (add (x 7) (num 0)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (less (add (x 7) (num 0)) (num 0x20081ffd)),
+  so [
+      differ (num 0x20081f40) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (same (remu (sub (num 0x20081f3c) (add (x 7) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081f40) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (at_least (add (x 7) (num 4)) (num 0x20081ef0)),
+  so [
+      differ (num 0x20081f40) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (at_least (num 0x20081f3c) (add (x 7) (num 4))),
+  soon [
+      differ (num 0x20081f40) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f3c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081ef0),
+      at_least (num 0x20081f3c) (x 7) ]
+    (time 795 [ (17, srl (sub (num 0x20081f3c) (add (x 7) (num 4))) (num 2)) ]) (time 778 [ (17, srl (sub (num 0x20081f3c) (x 7)) (num 2)) ]),
+  so [
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (at_least (add (x 7) (num 0)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (less (add (x 7) (num 0)) (num 0x20081ffd)),
+  so [
+      differ (num 0x20081f90) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (same (remu (sub (num 0x20081f8c) (add (x 7) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081f90) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (at_least (add (x 7) (num 4)) (num 0x20081f40)),
+  so [
+      differ (num 0x20081f90) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (at_least (num 0x20081f8c) (add (x 7) (num 4))),
+  soon [
+      differ (num 0x20081f90) (add (x 7) (num 4)),
+      same (remu (sub (num 0x20081f8c) (x 7)) (num 4)) (num 0),
+      at_least (x 7) (num 0x20081f40),
+      at_least (num 0x20081f8c) (x 7) ]
+    (time 414 [ (19, srl (sub (num 0x20081f8c) (add (x 7) (num 4))) (num 2)) ]) (time 395 [ (19, srl (sub (num 0x20081f8c) (x 7)) (num 2)) ]),
+  so [
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (at_least (add (x 30) (num 0)) (num 0x20081000)),
+  so [
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (less (add (x 30) (num 0)) (num 0x20081ffd)),
+  so [
+      differ (num 0x20081fe0) (add (x 30) (num 4)),
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (same (remu (sub (num 0x20081fdc) (add (x 30) (num 4))) (num 4)) (num 0)),
+  so [
+      differ (num 0x20081fe0) (add (x 30) (num 4)),
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (at_least (add (x 30) (num 4)) (num 0x20081f90)),
+  so [
+      differ (num 0x20081fe0) (add (x 30) (num 4)),
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (at_least (num 0x20081fdc) (add (x 30) (num 4))),
+  soon [
+      differ (num 0x20081fe0) (add (x 30) (num 4)),
+      same (remu (sub (num 0x20081fdc) (x 30)) (num 4)) (num 0),
+      at_least (x 30) (num 0x20081f90),
+      at_least (num 0x20081fdc) (x 30) ]
+    (time 48 [ (18, srl (sub (num 0x20081fdc) (add (x 30) (num 4))) (num 2)) ]) (time 30 [ (18, srl (sub (num 0x20081fdc) (x 30)) (num 2)) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (less (add (at_call 10) (num 0)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 4)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (less (add (at_call 10) (num 4)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 8)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (less (add (at_call 10) (num 8)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 12)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (less (add (at_call 10) (num 12)) (num 0x2003fffd)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (at_least (add (at_call 10) (num 16)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (num 92) ]
+    (less (add (at_call 10) (num 16)) (num 0x2003fffd)) ]
+
+sha_transform_these :
+    each_once
+        (all_tasks program sha_transform_marks (to_return 1 sha_transform_calls [ (0x20000000, 262144), (0x20081ea0, 336) ] []) 33 sha_transform_first sha_transform_stops)
+      ≡ sha_transform_left
+unfolding following counting calling short image program patience for_data sha_transform_marks sha_transform_facts sha_transform_most
+  sha_transform_first sha_transform_stops sha_transform_calls sha_transform_left
+sha_transform_these = refl
+
+sha_transform_solved : AllSolved sha_transform_left
+unfolding sha_transform_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+sha_transform_solved =
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.reg 15, s.reg 14),
+    (λ ρ s h. grind_qf (s.noted 10, s.reg 15, s.reg 14),
+    (λ ρ s h. grind_qf (s.noted 10, s.reg 15, s.reg 14),
+    (λ ρ s h. grind_qf (s.noted 10, s.reg 15, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15, s.noted 10, s.reg 14),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 15),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 29),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 7),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.reg 30),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10), tt))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+sha_transform_returned : AllReturn program patience sha_transform_calls
+unfolding AllReturn sha_transform_calls
+sha_transform_returned = tt
+
+pub sha_transform_returns : Returns program patience sha_transform_callee
+unfolding following for_time image program sha_transform_marks sha_transform_callee sha_transform_first
+sha_transform_returns =
+    returns program sha_transform_marks 0x200401b6 0x714d [ (2, 0x20081ff0) ] 1 33 [] [] sha_transform_facts sha_transform_most
+      [ (0x20000000, 262144), (0x20081ea0, 336) ] [] sha_transform_calls sha_transform_stops sha_transform_left refl sha_transform_these sha_transform_solved sha_transform_returned
+
+unfoldable pub sha_transform_given : State → Type 0
+sha_transform_given s = (s.reg 2 ≡ 0x20081ff0) × lies_in_memory (s.reg 10) 92
+
+unfoldable pub sha_transform_cycles : State → ℕ
+sha_transform_cycles s = 2752
+
+pub sha_transform_on_time : ReturnsInTime program patience 0x200401b6 sha_transform_given sha_transform_cycles
+unfolding sha_transform_given sha_transform_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits sha_transform_callee sha_transform_marks sha_transform_facts sha_transform_most
+sha_transform_on_time =
+    on_time program sha_transform_marks 0x200401b6 0x714d sha_transform_given sha_transform_cycles [ (2, 0x20081ff0) ] [] [] sha_transform_facts
+      sha_transform_most [ (0x20000000, 262144), (0x20081ea0, 336) ] [] sha_transform_returns (λ s. omega)
+      λ ρ s c g. ((g.0, tt), tt, (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), (grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1), tt)))), grind_qf (c.reg 2, c.small 2, c.reg 10, c.small 10, g.0, g.1.0, g.1.1))
+
+-- sha_byte_reverse: at most 5 + 11 * (a1 / 4) cycles.
+-- Given at the call: buffer(a0, a1); a1 <= 64.
+unfoldable sha_byte_reverse_marks : Marks
+sha_byte_reverse_marks =
+    for_time patience (λ pc. 0)
+      (λ pc. for_data)
+      (λ pc. none)
+
+unfoldable pub sha_byte_reverse_facts : List Fact
+sha_byte_reverse_facts = [
+  at_least (at_call 10) (num 0x20000000),
+  at_least (num 0x20040000) (at_call 10),
+  at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+  at_least (num 64) (at_call 11) ]
+
+unfoldable pub sha_byte_reverse_most : Span
+sha_byte_reverse_most = time 3 [ (11, srl (sll (srl (at_call 11) (num 2)) (num 2)) (num 2)) ]
+
+unfoldable pub sha_byte_reverse_callee : Callee
+sha_byte_reverse_callee =
+    callee 0x20040360 0x8189 [] [] [] sha_byte_reverse_facts sha_byte_reverse_most [ (0x20000000, 262144) ] []
+
+unfoldable sha_byte_reverse_first : Stop
+sha_byte_reverse_first =
+    called 0x20040360 [] [] [] sha_byte_reverse_facts sha_byte_reverse_most
+
+unfoldable sha_byte_reverse_stops : List Stop
+sha_byte_reverse_stops = [
+  record {
+    at = 0x20040368;
+    known = record {
+      regs = as_noted [ 1, 2, 3, 4, 8, 9 ]
+      ++ [
+        (11, add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))),
+        (18, at_call 18),
+        (19, at_call 19),
+        (20, at_call 20),
+        (21, at_call 21),
+        (22, at_call 22),
+        (23, at_call 23),
+        (24, at_call 24),
+        (25, at_call 25),
+        (26, at_call 26),
+        (27, at_call 27) ];
+      mem = [];
+      facts = [
+        at_least (at_call 10) (num 0x20000000),
+        at_least (num 0x20040000) (at_call 10),
+        at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+        same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+        at_least (x 10) (at_call 10),
+        at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ];
+      notes = []; age = 0;
+    };
+    most = time 11 [ (11, srl (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 2)) ];
+  } ]
+
+unfoldable sha_byte_reverse_calls : List Callee
+sha_byte_reverse_calls = []
+
+unfoldable sha_byte_reverse_left : List Task
+sha_byte_reverse_left = [
+  so [
+      differ (srl (at_call 11) (num 2)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (same (sh2add (srl (at_call 11) (num 2)) (at_call 10)) (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2)))),
+  so [
+      differ (srl (at_call 11) (num 2)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (at_call 10)) (num 4)) (num 4)) (num 0)),
+  so [
+      differ (srl (at_call 11) (num 2)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (at_least (at_call 10) (at_call 10)),
+  so [
+      differ (srl (at_call 11) (num 2)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (at_call 10)),
+  soon [
+      differ (srl (at_call 11) (num 2)) (num 0),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      at_least (num 64) (at_call 11) ]
+    (time 14 [ (11, srl (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (at_call 10)) (num 4)) (num 2)) ]) (time 3 [ (11, srl (sll (srl (at_call 11) (num 2)) (num 2)) (num 2)) ]),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (add (x 10) (num 3)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (less (add (x 10) (num 3)) (num 0x20040000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (add (x 10) (num 0)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (less (add (x 10) (num 0)) (num 0x20040000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (add (x 10) (num 2)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (less (add (x 10) (num 2)) (num 0x20040000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (add (x 10) (num 1)) (num 0x20000000)),
+  so [
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (less (add (x 10) (num 1)) (num 0x20040000)),
+  so [
+      differ (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4))) (num 4)) (num 4)) (num 0)),
+  so [
+      differ (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (add (x 10) (num 4)) (at_call 10)),
+  so [
+      differ (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (add (x 10) (num 4))),
+  soon [
+      differ (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4)),
+      at_least (at_call 10) (num 0x20000000),
+      at_least (num 0x20040000) (at_call 10),
+      at_least (sub (num 0x20040000) (at_call 10)) (at_call 11),
+      same (remu (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 4)) (num 0),
+      at_least (x 10) (at_call 10),
+      at_least (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (num 4)) (x 10) ]
+    (time 22 [ (11, srl (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (add (x 10) (num 4))) (num 4)) (num 2)) ]) (time 11 [ (11, srl (sub (sub (add (at_call 10) (sll (srl (at_call 11) (num 2)) (num 2))) (x 10)) (num 4)) (num 2)) ]) ]
+
+sha_byte_reverse_these :
+    each_once
+        (all_tasks program sha_byte_reverse_marks (to_return 1 sha_byte_reverse_calls [ (0x20000000, 262144) ] []) 12 sha_byte_reverse_first sha_byte_reverse_stops)
+      ≡ sha_byte_reverse_left
+unfolding following counting calling short image program patience for_data sha_byte_reverse_marks sha_byte_reverse_facts sha_byte_reverse_most
+  sha_byte_reverse_first sha_byte_reverse_stops sha_byte_reverse_calls sha_byte_reverse_left
+sha_byte_reverse_these = refl
+
+sha_byte_reverse_solved : AllSolved sha_byte_reverse_left
+unfolding sha_byte_reverse_left AllSolved Solved AllHold Holds short worth total eval apply passes signed extend
+sha_byte_reverse_solved =
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 11, s.noted 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10),
+    (λ ρ s h. grind_qf (s.noted 10, s.noted 11, s.reg 10), tt)))))))))))))))))
+
+sha_byte_reverse_returned : AllReturn program patience sha_byte_reverse_calls
+unfolding AllReturn sha_byte_reverse_calls
+sha_byte_reverse_returned = tt
+
+pub sha_byte_reverse_returns : Returns program patience sha_byte_reverse_callee
+unfolding following for_time image program sha_byte_reverse_marks sha_byte_reverse_callee sha_byte_reverse_first
+sha_byte_reverse_returns =
+    returns program sha_byte_reverse_marks 0x20040360 0x8189 [] 1 12 [] [] sha_byte_reverse_facts sha_byte_reverse_most
+      [ (0x20000000, 262144) ] [] sha_byte_reverse_calls sha_byte_reverse_stops sha_byte_reverse_left refl sha_byte_reverse_these sha_byte_reverse_solved sha_byte_reverse_returned
+
+unfoldable pub sha_byte_reverse_given : State → Type 0
+sha_byte_reverse_given s = lies_in_memory (s.reg 10) (s.reg 11) × (s.reg 11 ≤ 64)
+
+unfoldable pub sha_byte_reverse_cycles : State → ℕ
+sha_byte_reverse_cycles s = 5 + 11 * (s.reg 11 / 4)
+
+pub sha_byte_reverse_on_time : ReturnsInTime program patience 0x20040360 sha_byte_reverse_given sha_byte_reverse_cycles
+unfolding sha_byte_reverse_given sha_byte_reverse_cycles Regs_at Tables_at Words_at lies_in_memory short following counting calling AllHold Holds worth
+  total eval apply passes signed extend binary_digits sha_byte_reverse_callee sha_byte_reverse_marks sha_byte_reverse_facts sha_byte_reverse_most
+sha_byte_reverse_on_time =
+    on_time program sha_byte_reverse_marks 0x20040360 0x8189 sha_byte_reverse_given sha_byte_reverse_cycles [] [] [] sha_byte_reverse_facts
+      sha_byte_reverse_most [ (0x20000000, 262144) ] [] sha_byte_reverse_returns (λ s. omega)
+      λ ρ s c g. (tt, tt, (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), (grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1), tt)))), grind_qf (c.reg 10, c.small 10, c.reg 11, c.small 11, g.0.0, g.0.1, g.1))

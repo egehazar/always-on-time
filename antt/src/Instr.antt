@@ -1,0 +1,165 @@
+-- What the timing rule needs to know about an instruction, from its bits alone.
+-- `lean/Ontime/Instr.lean` and `formal/cost.vh` say the same; in the latter it is part of what is
+-- proved about the chip's circuit.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+
+-- `n` bits of `c`, from bit `lo` upwards
+unfoldable pub field : ℕ → ℕ → ℕ → ℕ
+field c lo n = c / 2 ^ lo % 2 ^ n
+
+-- Is it a 32-bit instruction? The others have 16 bits.
+unfoldable pub wide : ℕ → Bool
+wide c = eqb (c % 4) 3
+
+unfoldable pub size : ℕ → ℕ
+size c = cond (wide c) 4 2
+
+-- The instructions that the rule covers: RV32I, M, C, Zba, Zbb, Zbkb, Zbs, Zcb, and of this chip's own
+-- `h3.bextm` and `h3.bextmi`. Not covered: CSR access, atomics, fences, `ecall`, `ebreak`, `mret`, `wfi`,
+-- Zcmp and the chip's other extras.
+-- First those of 32 bits, by their lowest 7 bits and by bits 12 to 14,
+unfoldable pub covers_wide : ℕ → ℕ → ℕ → Bool
+covers_wide c op f3 =
+    cond (eqb op 0x37 || eqb op 0x17 || eqb op 0x6f || eqb op 0x13) true    -- lui auipc jal, addi and the like
+    (cond (eqb op 0x67) (eqb f3 0)                                          -- jalr
+    (cond (eqb op 0x63) (not (eqb f3 2 || eqb f3 3))                        -- beq bne blt bge bltu bgeu
+    (cond (eqb op 0x03) (not (eqb f3 3 || eqb f3 6 || eqb f3 7))            -- lb lh lw lbu lhu
+    (cond (eqb op 0x23) (eqb f3 0 || eqb f3 1 || eqb f3 2)                  -- sb sh sw
+    (cond (eqb op 0x33) (not (eqb f3 2 && eqb (field c 7 5) 0 && eqb (field c 15 5) 0))
+        -- add and the like, mul, div; `slt x0,x0,_` puts this chip to sleep
+    (cond (eqb op 0x0b) (eqb f3 0 || eqb f3 4)                              -- h3.bextm h3.bextmi
+    false))))))
+
+-- then the three groups of 16 bits, by bits 13 to 15.
+unfoldable pub covers_0 : ℕ → ℕ → Bool
+covers_0 c f3 =
+    cond (eqb f3 0) (not (eqb (field c 5 8) 0))                             -- c.addi4spn
+    (cond (eqb f3 2 || eqb f3 6) true                                       -- c.lw c.sw
+    (cond (eqb f3 4)
+        (let k = field c 10 3 in
+            eqb k 0 || eqb k 1 || eqb k 2 || eqb k 3 && eqb (field c 6 1) 0)    -- c.lbu, c.lhu c.lh, c.sb, c.sh
+    false))
+
+unfoldable pub covers_1 : ℕ → ℕ → Bool
+covers_1 c f3 =
+    cond (eqb f3 3) (not (eqb (field c 12 1) 0 && eqb (field c 2 5) 0))     -- c.lui c.addi16sp
+    (cond (eqb f3 4)
+        (let k = field c 10 3 in
+        cond (eqb k 0 || eqb k 1 || eqb k 2 || eqb k 3 || eqb k 6) true     -- c.srli c.srai c.andi c.sub c.xor c.or c.and
+        (cond (eqb k 7)
+            (let q = field c 5 2 in
+            cond (eqb q 2) true                                             -- c.mul
+            (cond (eqb q 3)                                                 -- c.zext.b c.sext.b c.zext.h c.sext.h c.not
+                (let z = field c 2 3 in not (eqb z 4 || eqb z 6 || eqb z 7))
+            false))
+        false))
+    true)                                                                   -- c.addi c.jal c.li c.j c.beqz c.bnez
+
+unfoldable pub covers_2 : ℕ → ℕ → Bool
+covers_2 c f3 =
+    cond (eqb f3 0) (eqb (field c 12 1) 0)                                  -- c.slli
+    (cond (eqb f3 2) (not (eqb (field c 7 5) 0))                            -- c.lwsp
+    (cond (eqb f3 4)                                                        -- c.jr c.mv c.jalr c.add
+        (not (eqb (field c 7 5) 0) || eqb (field c 12 1) 0 && not (eqb (field c 2 5) 0))
+    (eqb f3 6)))                                                            -- c.swsp
+
+unfoldable pub supported : ℕ → Bool
+supported c =
+    let q = c % 4 in
+    cond (eqb q 3) (covers_wide c (c % 128) (field c 12 3))
+    (cond (eqb q 0) (covers_0 c (field c 13 3))
+    (cond (eqb q 1) (covers_1 c (field c 13 3)) (covers_2 c (field c 13 3))))
+
+-- The register that a load fills; 0 for everything else.
+unfoldable pub loads : ℕ → ℕ
+loads c =
+    let q = c % 4 in
+    cond (eqb q 3) (cond (eqb (c % 128) 0x03) (field c 7 5) 0)
+    (cond (eqb q 0) (cond (eqb (field c 13 3) 2 || eqb (field c 11 5) 16) (8 + field c 2 3) 0)
+    (cond (eqb q 1) 0 (cond (eqb (field c 13 3) 2) (field c 7 5) 0)))
+
+-- Is it a load or a store? Only these ask the bus for something.
+unfoldable pub accesses : ℕ → Bool
+accesses c =
+    let q = c % 4 in
+    cond (eqb q 3) (eqb (c % 128) 0x03 || eqb (c % 128) 0x23)
+    (cond (eqb q 0) (not (eqb (field c 13 3) 0))
+    (cond (eqb q 1) false (eqb (field c 13 3) 2 || eqb (field c 13 3) 6)))
+
+-- The registers that must be ready when it starts; 0 if there is none. The data of a store is not
+-- among them: it is needed one cycle later.
+unfoldable pub needs1 : ℕ → ℕ
+needs1 c =
+    let q = c % 4 in let f3 = field c 13 3 in
+    cond (eqb q 3)
+        (let op = c % 128 in
+            cond (eqb op 0x17 || eqb op 0x37 || eqb op 0x6f) 0 (field c 15 5))   -- auipc lui jal
+    (cond (eqb q 0) (cond (eqb f3 0) 2 (8 + field c 7 3))
+    (cond (eqb q 1)
+        (cond (eqb f3 0) (field c 7 5)
+        (cond (eqb f3 3) (cond (eqb (field c 7 5) 2) 2 0)
+        (cond (eqb f3 4 || eqb f3 6 || eqb f3 7) (8 + field c 7 3)
+        0)))                                                                -- c.li c.j c.jal
+    (cond (eqb f3 0) (field c 7 5)
+    (cond (eqb f3 4)                                                        -- c.mv; c.jr c.jalr c.add
+        (cond (eqb (field c 12 1) 0 && not (eqb (field c 2 5) 0)) 0 (field c 7 5))
+    2))))                                                                   -- c.lwsp c.swsp
+
+unfoldable pub needs2 : ℕ → ℕ
+needs2 c =
+    let q = c % 4 in
+    cond (eqb q 3)
+        (cond (eqb (c % 128) 0x63 || eqb (c % 128) 0x33 || eqb (c % 128) 0x0b && eqb (field c 12 3) 0) (field c 20 5) 0)
+    (cond (eqb q 0) 0
+    (cond (eqb q 1)
+        (cond (eqb (field c 10 6) 0b100011 || eqb (field c 10 6) 0b100111 && eqb (field c 5 2) 2)
+            (8 + field c 2 3) 0)
+    (cond (eqb (field c 13 3) 4) (field c 2 5) 0)))
+
+-- The additional cycles of a division: 18 for `divu` and `remu`, 19 for `div` and `rem`
+unfoldable pub divides : ℕ → ℕ
+divides c =
+    cond (eqb (c % 128) 0x33 && eqb (field c 25 7) 1 && eqb (field c 14 1) 1)
+        (cond (eqb (field c 12 1) 1) 18 19)
+    0
+
+-- Jumps to wherever a register says: `jalr c.jr c.jalr`.
+unfoldable pub jumps_by_register : ℕ → Bool
+jumps_by_register c =
+    eqb (c % 128) 0x67 || eqb (c % 4) 2 && eqb (field c 13 3) 4 && eqb (field c 2 5) 0
+
+-- Always jumps: those, and `jal c.j c.jal`.
+unfoldable pub always_jumps : ℕ → Bool
+always_jumps c =
+    jumps_by_register c || eqb (c % 128) 0x6f
+    || eqb (c % 4) 1 && (eqb (field c 13 3) 1 || eqb (field c 13 3) 5)
+
+-- Jumps on a condition: `beq` and the like, `c.beqz c.bnez`.
+unfoldable pub may_jump : ℕ → Bool
+may_jump c = eqb (c % 128) 0x63 || eqb (c % 4) 1 && eqb (field c 14 2) 3
+
+-- And if it does, it goes back.
+unfoldable pub backward : ℕ → Bool
+backward c = cond (wide c) (eqb (field c 31 1) 1) (eqb (field c 12 1) 1)
+
+-- How far a jump goes, modulo 2^32; for those that do not ask a register.
+unfoldable pub distance : ℕ → ℕ
+distance c =
+    cond (eqb (c % 128) 0x6f)                                               -- jal
+        (field c 21 10 * 2 + field c 20 1 * 2 ^ 11 + field c 12 8 * 2 ^ 12
+            + field c 31 1 * (2 ^ 32 - 2 ^ 20))
+    (cond (eqb (c % 128) 0x63)                                              -- beq and the like
+        (field c 8 4 * 2 + field c 25 6 * 2 ^ 5 + field c 7 1 * 2 ^ 11
+            + field c 31 1 * (2 ^ 32 - 2 ^ 12))
+    (cond (eqb (field c 14 2) 3)                                            -- c.beqz c.bnez
+        (field c 3 2 * 2 + field c 10 2 * 2 ^ 3 + field c 2 1 * 2 ^ 5 + field c 5 2 * 2 ^ 6
+            + field c 12 1 * (2 ^ 32 - 2 ^ 8))
+        (field c 3 3 * 2 + field c 11 1 * 2 ^ 4 + field c 2 1 * 2 ^ 5       -- c.j c.jal
+            + field c 7 1 * 2 ^ 6 + field c 6 1 * 2 ^ 7 + field c 9 2 * 2 ^ 8 + field c 8 1 * 2 ^ 10
+            + field c 12 1 * (2 ^ 32 - 2 ^ 11))))
+
+-- Goes back to the caller: `ret`, in its short or its long form.
+unfoldable pub is_return : ℕ → Bool
+is_return c = eqb c 0x8082 || eqb c 0x00008067

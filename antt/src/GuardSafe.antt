@@ -1,0 +1,785 @@
+-- The proofs of what Claim.antt says about the motor controller. They rest on three theorems: the
+-- program is on time (Guard.antt), what it writes is what the rules demand (GuardRight.antt), and the
+-- path follower that has found this out is right about every run (SoundRun.antt).
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bits use bit_and-two-pow, test_bit_def
+from native.Bool use eqb, leb, ltb
+from ontime.Claim use
+    bit, controller, may_run, too_high, EverySetting, Last, LoadsOnly, None, OffInTime, OffSoon,
+    Reads_at, Run, StaysOff, StoresOnly, Writes_at
+from ontime.Guard use in_time, pin, sensor, slow
+from ontime.GuardRight use all_met, all_todo, first, marks, stops
+from ontime.Instr use accesses, always_jumps, field, jumps_by_register
+from ontime.Meaning use Fun, Op, apply, meaning, passes
+from ontime.Motor use decided, if_new, motor_rules, pin_value
+from ontime.Rule use Covered, Done, Follows, Reacts
+from ontime.Runs use Prompt, Reads, State, Writes, address, get, inside
+from ontime.SoundRun use covered_all, right_all
+from ontime.SoundStep use Agrees, AllThere, Right
+from ontime.Symbolic use AllHold, Holds, Name, equal, eval, look, starting, stop_at
+from ontime.Watch use AllRight, Named, Obeys, names_now, notes_after, now, update, watch
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+not_one : zero ≡ suc zero → ⊥
+not_one h = omega
+
+none_on : (P : ℕ → Type 0) (j k : ℕ) → None P j k → (P k → ⊥) → None P j (suc k)
+unfolding None
+none_on P j k h now_ i a b here = go which
+  where
+    which : (i < k) ⊎ (i ≡ k)
+    which = omega
+    go : (i < k) ⊎ (i ≡ k) → ⊥
+    go (inl l) = h i a l here
+    go (inr e) = now_ (rw (← e) here)
+
+none_new : (P : ℕ → Type 0) (k : ℕ) → None P k (suc k)
+unfolding None
+none_new P k i a b here = absurd omega
+
+last_on : (P : ℕ → Type 0) (k j : ℕ) → Last P k j → (P k → ⊥) → Last P (suc k) j
+unfolding Last None
+last_on P k j (pos, less, here, none_) now_ = (pos, omega, here, none_on P j k none_ now_)
+
+last_same : (P : ℕ → Type 0) (k i j : ℕ) → Last P k i → Last P k j → i ≡ j
+unfolding Last None
+last_same P k i j (i0, ik, pi, after_i) (j0, jk, pj, after_j) = go which
+  where
+    which : (i < j) ⊎ ((i ≡ j) ⊎ (j < i))
+    which = omega
+    go : (i < j) ⊎ ((i ≡ j) ⊎ (j < i)) → i ≡ j
+    go (inl h) = absurd (after_i j h jk pj)
+    go (inr (inl e)) = e
+    go (inr (inr h)) = absurd (after_j i h ik pi)
+
+latest : (P : ℕ → Type 0) (k j i : ℕ) → Last P k j → i < k → P i → i ≤ j
+unfolding Last None
+latest P k j i (_, _, _, after) l here = go which
+  where
+    which : (i ≤ j) ⊎ (j < i)
+    which = omega
+    go : (i ≤ j) ⊎ (j < i) → i ≤ j
+    go (inl h) = h
+    go (inr h) = absurd (after i h l here)
+
+last_new : (P : ℕ → Type 0) (k : ℕ) → 0 < k → P k → Last P (suc k) k
+unfolding Last None
+last_new P k pos here = (pos, omega, here, none_new P k)
+
+-- WHAT AN INSTRUCTION CAN BE, for the watcher: it reads the sample, its status or the buttons, it sets the
+-- pin, or it is none of these. And what the watcher notes then.
+data Event (op : Op) (s : State) (g : ℕ) (now : Name → ℕ) (old new : ℕ → ℕ) : Type 0 where
+  sample :
+      Reads op s 4 0x400a0004 → (Reads op s 4 0x400a0000 → ⊥) → (Reads op s 4 0xd0000004 → ⊥)
+      → ((v : ℕ) → Writes op s 4 0xd0000010 v → ⊥)
+      → ((k : ℕ) → new k ≡ cond (eqb 1 k) g (cond (eqb 4 k) 1 (cond (eqb 5 k) 0 (old k))))
+      → Event op s g now old new
+  status :
+      (Reads op s 4 0x400a0004 → ⊥) → Reads op s 4 0x400a0000 → (Reads op s 4 0xd0000004 → ⊥)
+      → ((v : ℕ) → Writes op s 4 0xd0000010 v → ⊥)
+      → ((k : ℕ) → new k ≡ cond (eqb 2 k) g (cond (eqb 5 k) (old 4) (old k)))
+      → Event op s g now old new
+  buttons :
+      (Reads op s 4 0x400a0004 → ⊥) → (Reads op s 4 0x400a0000 → ⊥) → Reads op s 4 0xd0000004
+      → ((v : ℕ) → Writes op s 4 0xd0000010 v → ⊥)
+      → ((k : ℕ) → new k ≡ cond (eqb 3 k) g (cond (eqb 6 k) 1 (old k)))
+      → Event op s g now old new
+  sets :
+      (Reads op s 4 0x400a0004 → ⊥) → (Reads op s 4 0x400a0000 → ⊥) → (Reads op s 4 0xd0000004 → ⊥)
+      → (v : ℕ) → Writes op s 4 0xd0000010 v → v ≡ eval now pin_value → v ≡ eval now if_new
+      → ((k : ℕ)
+          → new k
+              ≡ cond (eqb 0 k) (eval now decided)
+                  (cond (eqb 4 k) 0 (cond (eqb 5 k) 0 (cond (eqb 6 k) 0 (old k)))))
+      → Event op s g now old new
+  nothing :
+      (Reads op s 4 0x400a0004 → ⊥) → (Reads op s 4 0x400a0000 → ⊥) → (Reads op s 4 0xd0000004 → ⊥)
+      → ((v : ℕ) → Writes op s 4 0xd0000010 v → ⊥) → ((k : ℕ) → new k ≡ old k)
+      → Event op s g now old new
+
+-- No device is in the chip's memory.
+away : (n a b : ℕ) → inside n a ≡ true → (n ≡ 4) × (a ≡ b) → inside 4 b ≡ false → ⊥
+unfolding inside
+away n a b h (four, same) out = grind_qf
+
+apart : (a b c : ℕ) → a ≡ b → eqb b c ≡ false → a ≡ c → ⊥
+apart a b c e n f = grind_qf
+
+unequal : (a b : ℕ) → eqb a b ≡ false → a ≡ b → ⊥
+unequal a b h e = grind_qf
+
+equal_ : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+equal_ a b h = grind_qf
+
+mod _ (d : Done) (s : State) (g : ℕ) (now : Name → ℕ) (old : ℕ → ℕ) (is_g : now (Name.loaded 0) ≡ g)
+    (is_old : (k : ℕ) → now (Name.noted k) ≡ old k) where
+  load_event :
+      (rd n : ℕ) (as_ : Fun) (base offset : ℕ)
+      → Right motor_rules marks now d s (Op.load rd n as_ base offset)
+      → Event (Op.load rd n as_ base offset) s g now old
+          (notes_after motor_rules (Op.load rd n as_ base offset) s now old)
+  unfolding Reads Writes notes_after motor_rules update eval Named inside
+  load_event rd n as_ base offset ok =
+      let a : ℕ = address s base offset in
+      go (inside n a) refl (eqb a 0x400a0004) refl (eqb a 0x400a0000) refl (eqb a 0xd0000004) refl
+        (eqb a 0x40070018) refl
+    where
+      go :
+          (c : Bool) → inside n (address s base offset) ≡ c
+          → (c1 : Bool) → eqb (address s base offset) 0x400a0004 ≡ c1
+          → (c2 : Bool) → eqb (address s base offset) 0x400a0000 ≡ c2
+          → (c3 : Bool) → eqb (address s base offset) 0xd0000004 ≡ c3
+          → (c4 : Bool) → eqb (address s base offset) 0x40070018 ≡ c4
+          → Event (Op.load rd n as_ base offset) s g now old
+              (notes_after motor_rules (Op.load rd n as_ base offset) s now old)
+      go true h _ _ _ _ _ _ _ _ =
+          Event.nothing (λ w. away n _ _ h w refl) (λ w. away n _ _ h w refl) (λ w. away n _ _ h w refl)
+            (λ v w. w) (λ k. rw h refl)
+      go false h true e1 _ _ _ _ _ _ =
+          let e : address s base offset ≡ 0x400a0004 = equal_ _ _ e1 in
+          Event.sample ((ok.asks n _ (refl, refl) h).0, e) (λ w. apart _ _ _ e refl w.1)
+            (λ w. apart _ _ _ e refl w.1) (λ v w. w) (λ k. rw (h, e, is_g) refl)
+      go false h false e1 true e2 _ _ _ _ =
+          let e : address s base offset ≡ 0x400a0000 = equal_ _ _ e2 in
+          Event.status (λ w. apart _ _ _ e refl w.1) ((ok.asks n _ (refl, refl) h).0, e)
+            (λ w. apart _ _ _ e refl w.1) (λ v w. w) (λ k. rw (h, e, is_g, is_old 4) refl)
+      go false h false e1 false e2 true e3 _ _ =
+          let e : address s base offset ≡ 0xd0000004 = equal_ _ _ e3 in
+          Event.buttons (λ w. apart _ _ _ e refl w.1) (λ w. apart _ _ _ e refl w.1)
+            ((ok.asks n _ (refl, refl) h).0, e) (λ v w. w) (λ k. rw (h, e, is_g) refl)
+      go false h false e1 false e2 false e3 true e4 =
+          let e : address s base offset ≡ 0x40070018 = equal_ _ _ e4 in
+          Event.nothing (λ w. apart _ _ _ e refl w.1) (λ w. apart _ _ _ e refl w.1)
+            (λ w. apart _ _ _ e refl w.1) (λ v w. w) (λ k. rw (h, e) refl)
+      go false h false e1 false e2 false e3 false e4 =
+          absurd (rw (e1, e2, e3, e4) at (ok.asks n _ (refl, refl) h).1)
+
+  store_event :
+      (n base offset from_ : ℕ)
+      → Right motor_rules marks now d s (Op.store n base offset from_)
+      → Event (Op.store n base offset from_) s g now old
+          (notes_after motor_rules (Op.store n base offset from_) s now old)
+  unfolding Reads Writes notes_after motor_rules update eval Obeys AllRight inside
+  store_event n base offset from_ ok =
+      let a : ℕ = address s base offset in
+      go (inside n a) refl (eqb a 0xd0000010) refl (eqb a 0x400a0000) refl (eqb a 0x40070000) refl
+    where
+      go :
+          (c : Bool) → inside n (address s base offset) ≡ c
+          → (c1 : Bool) → eqb (address s base offset) 0xd0000010 ≡ c1
+          → (c2 : Bool) → eqb (address s base offset) 0x400a0000 ≡ c2
+          → (c3 : Bool) → eqb (address s base offset) 0x40070000 ≡ c3
+          → Event (Op.store n base offset from_) s g now old
+              (notes_after motor_rules (Op.store n base offset from_) s now old)
+      go true h _ _ _ _ _ _ =
+          Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. away n _ _ h (w.0, w.1) refl) (λ k. rw h refl)
+      go false h true e1 _ _ _ _ =
+          let e : address s base offset ≡ 0xd0000010 = equal_ _ _ e1 in
+          let (four, right) = ok.tells n _ (get s from_) (refl, refl, refl) h in
+          let right' = rw e at right in
+          Event.sets (λ w. w) (λ w. w) (λ w. w) (get s from_) (four, e, refl) right'.0 right'.1.0
+            (λ k. rw (h, e) refl)
+      go false h false e1 true e2 _ _ =
+          let e : address s base offset ≡ 0x400a0000 = equal_ _ _ e2 in
+          Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. apart _ _ _ e refl w.1) (λ k. rw (h, e) refl)
+      go false h false e1 false e2 true e3 =
+          let e : address s base offset ≡ 0x40070000 = equal_ _ _ e3 in
+          Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. apart _ _ _ e refl w.1) (λ k. rw (h, e) refl)
+      go false h false e1 false e2 false e3 =
+          absurd (rw (e1, e2, e3) at (ok.tells n _ (get s from_) (refl, refl, refl) h).1)
+
+  event : (op : Op) → Right motor_rules marks now d s op → Event op s g now old (notes_after motor_rules op s now old)
+  unfolding Reads Writes notes_after
+  event (Op.load rd n as_ base offset) ok = load_event rd n as_ base offset ok
+  event (Op.store n base offset from_) ok = store_event n base offset from_ ok
+  event (Op.compute rd f u v) ok = Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. w) (λ k. refl)
+  event (Op.branch t if_ u v) ok = Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. w) (λ k. refl)
+  event (Op.jump rd) ok = Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. w) (λ k. refl)
+  event (Op.jump_to rd base offset) ok = Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. w) (λ k. refl)
+  event Op.unknown ok = Event.nothing (λ w. w) (λ w. w) (λ w. w) (λ v w. w) (λ k. refl)
+
+-- An instruction writes one value.
+one_value :
+    (op : Op) (s : State) (n n' a a' v v' : ℕ) → Writes op s n a v → Writes op s n' a' v' → v ≡ v'
+unfolding Writes
+one_value (Op.store n₀ base offset from_) s n n' a a' v v' w w' = sym w.2 ∙ w'.2
+one_value (Op.load rd n₀ as_ base offset) s n n' a a' v v' w w' = absurd w
+one_value (Op.compute rd f u w₀) s n n' a a' v v' w w' = absurd w
+one_value (Op.branch t if_ u w₀) s n n' a a' v v' w w' = absurd w
+one_value (Op.jump rd) s n n' a a' v v' w w' = absurd w
+one_value (Op.jump_to rd base offset) s n n' a a' v v' w w' = absurd w
+one_value Op.unknown s n n' a a' v v' w w' = absurd w
+
+-- Does the instruction write the word `v` to `a`?
+writes? : (op : Op) (s : State) (a v : ℕ) → Writes op s 4 a v ⊎ (Writes op s 4 a v → ⊥)
+unfolding Writes
+writes? (Op.store n₀ base offset from_) s a v =
+    go (eqb n₀ 4) refl (eqb (address s base offset) a) refl (eqb (get s from_) v) refl
+  where
+    go :
+        (c1 : Bool) → eqb n₀ 4 ≡ c1 → (c2 : Bool) → eqb (address s base offset) a ≡ c2
+        → (c3 : Bool) → eqb (get s from_) v ≡ c3
+        → ((n₀ ≡ 4) × (address s base offset ≡ a) × (get s from_ ≡ v))
+          ⊎ ((n₀ ≡ 4) × (address s base offset ≡ a) × (get s from_ ≡ v) → ⊥)
+    go true e1 true e2 true e3 = inl (equal_ _ _ e1, equal_ _ _ e2, equal_ _ _ e3)
+    go false e1 _ _ _ _ = inr (λ w. unequal _ _ e1 w.0)
+    go true _ false e2 _ _ = inr (λ w. unequal _ _ e2 w.1)
+    go true _ true _ false e3 = inr (λ w. unequal _ _ e3 w.2)
+writes? (Op.load rd n₀ as_ base offset) s a v = inr (λ w. w)
+writes? (Op.compute rd f u w₀) s a v = inr (λ w. w)
+writes? (Op.branch t if_ u w₀) s a v = inr (λ w. w)
+writes? (Op.jump rd) s a v = inr (λ w. w)
+writes? (Op.jump_to rd base offset) s a v = inr (λ w. w)
+writes? Op.unknown s a v = inr (λ w. w)
+
+case_ : {A B C : Type 0} → A ⊎ B → (A → C) → (B → C) → C
+case_ (inl a) f g = f a
+case_ (inr b) f g = g b
+
+too_high_off :
+    (sample status buttons v : ℕ) (was : Bool) → too_high sample ≡ true
+    → v ≡ cond (may_run sample status buttons was) 8 0 → v ≡ 0
+unfolding may_run
+too_high_off word state press v was h e = rw h at e
+
+error_off :
+    (sample status buttons v : ℕ) (was : Bool) → bit 10 status ≡ true
+    → v ≡ cond (may_run sample status buttons was) 8 0 → v ≡ 0
+unfolding may_run
+error_off word state press v was h e = go (too_high word) (rw h at e)
+  where
+    go : (b : Bool) → v ≡ cond (not b && not true && (bit 2 press || was)) 8 0 → v ≡ 0
+    go true e = e
+    go false e = e
+
+-- An instruction does not both read and write.
+not_both_ways : (op : Op) (s : State) (a b v : ℕ) → Reads op s 4 a → Writes op s 4 b v → ⊥
+unfolding Reads Writes
+not_both_ways (Op.store n₀ base offset from_) s a b v here there = here
+not_both_ways (Op.load rd n₀ as_ base offset) s a b v here there = there
+not_both_ways (Op.compute rd f u w₀) s a b v here there = here
+not_both_ways (Op.branch t if_ u w₀) s a b v here there = here
+not_both_ways (Op.jump rd) s a b v here there = here
+not_both_ways (Op.jump_to rd base offset) s a b v here there = here
+not_both_ways Op.unknown s a b v here there = here
+
+-- 1 is no value for the pin.
+fresh :
+    (new new' : ℕ) (b : Bool) (v : ℕ) → v ≡ cond b 8 0
+    → v ≡ cond (eqb new 1) (cond (eqb new' 1) (cond b 8 0) 1) 1 → (new ≡ 1) × (new' ≡ 1)
+fresh new new' true v e e' = grind_qf
+fresh new new' false v e e' = grind_qf
+
+not_both : (v w : ℕ) → v ≡ 8 → w ≡ 0 → v ≡ w → ⊥
+not_both v w e e' h = omega
+
+-- "On", if it was not on before, needs all three.
+by_press :
+    (high wrong press was : Bool) (v : ℕ) → v ≡ 8 → was ≡ false
+    → v ≡ cond (not high && not wrong && (press || was)) 8 0
+    → (high ≡ false) × (wrong ≡ false) × (press ≡ true)
+by_press high wrong press was v on h e = grind_qf
+
+-- The devices that the rules let the program write to and read from.
+may_store :
+    (ρ : Name → ℕ) (v a : ℕ) → Obeys ρ v (motor_rules.writes a)
+    → (a ≡ 0xd0000010) ⊎ ((a ≡ 0x400a0000) ⊎ (a ≡ 0x40070000))
+unfolding motor_rules Obeys
+may_store ρ v a = go (eqb a 0xd0000010) refl (eqb a 0x400a0000) refl (eqb a 0x40070000) refl
+  where
+    go :
+        (c1 : Bool) → eqb a 0xd0000010 ≡ c1 → (c2 : Bool) → eqb a 0x400a0000 ≡ c2
+        → (c3 : Bool) → eqb a 0x40070000 ≡ c3 → Obeys ρ v (motor_rules.writes a)
+        → (a ≡ 0xd0000010) ⊎ ((a ≡ 0x400a0000) ⊎ (a ≡ 0x40070000))
+    go true e1 _ _ _ _ ok = inl (equal_ _ _ e1)
+    go false e1 true e2 _ _ ok = inr (inl (equal_ _ _ e2))
+    go false e1 false e2 true e3 ok = inr (inr (equal_ _ _ e3))
+    go false e1 false e2 false e3 ok = absurd (rw (e1, e2, e3) at ok)
+
+may_load :
+    (a : ℕ) → Named (motor_rules.reads a)
+    → (a ≡ 0x400a0004) ⊎ ((a ≡ 0x400a0000) ⊎ ((a ≡ 0xd0000004) ⊎ (a ≡ 0x40070018)))
+unfolding motor_rules Named
+may_load a = go (eqb a 0x400a0004) refl (eqb a 0x400a0000) refl (eqb a 0xd0000004) refl (eqb a 0x40070018) refl
+  where
+    go :
+        (c1 : Bool) → eqb a 0x400a0004 ≡ c1 → (c2 : Bool) → eqb a 0x400a0000 ≡ c2
+        → (c3 : Bool) → eqb a 0xd0000004 ≡ c3 → (c4 : Bool) → eqb a 0x40070018 ≡ c4
+        → Named (motor_rules.reads a)
+        → (a ≡ 0x400a0004) ⊎ ((a ≡ 0x400a0000) ⊎ ((a ≡ 0xd0000004) ⊎ (a ≡ 0x40070018)))
+    go true e1 _ _ _ _ _ _ ok = inl (equal_ _ _ e1)
+    go false e1 true e2 _ _ _ _ ok = inr (inl (equal_ _ _ e2))
+    go false e1 false e2 true e3 _ _ ok = inr (inr (inl (equal_ _ _ e3)))
+    go false e1 false e2 false e3 true e4 ok = inr (inr (inr (equal_ _ _ e4)))
+    go false e1 false e2 false e3 false e4 ok = absurd (rw (e1, e2, e3, e4) at ok)
+
+-- The comparisons that the program makes come to the plain rule.
+bit_ten : (w : ℕ) → eqb (bit_and w 1024) 0 ≡ not (bit 10 w)
+unfolding bit
+bit_ten w = rw (bit_and-two-pow 10 w, test_bit_def w 10) (go (eqb (w / 1024 % 2) 1))
+  where
+    go : (b : Bool) → eqb (cond b 1024 0) 0 ≡ not b
+    go true = refl
+    go false = refl
+
+plain_rule :
+    (ρ : Name → ℕ)
+    → eqb (eval ρ decided) 1
+        ≡ may_run (ρ (Name.noted 1)) (ρ (Name.noted 2)) (ρ (Name.noted 3)) (eqb (ρ (Name.noted 0)) 1)
+unfolding eval apply passes may_run too_high bit
+plain_rule ρ =
+    rw (bit_ten (ρ (Name.noted 2)))
+      (go (ρ (Name.noted 1)) (ρ (Name.noted 3)) (ρ (Name.noted 0)) (bit 10 (ρ (Name.noted 2))))
+  where
+    go :
+        (w b m : ℕ) (e : Bool)
+        → eqb
+            (cond (not e)
+              (cond (ltb (w % 65536) 4096)
+                (cond (ltb (w % 65536) 2048)
+                  (cond (ltb ((2048 + (4294967296 - w % 65536)) % 4294967296 % 65536) 1501)
+                    (cond (eqb (b / 4 % 2) 0) m 1)
+                    2)
+                  (cond (ltb ((w % 65536 + 4294965248) % 4294967296 % 65536) 1501)
+                    (cond (eqb (b / 4 % 2) 0) m 1)
+                    2))
+                2)
+              2)
+            1
+            ≡ (not (leb (w % 65536) 547 || leb 3549 (w % 65536)) && not e && (eqb (b / 4 % 2) 1 || eqb m 1))
+    go w b m true = grind_qf
+    go w b m false = grind_qf
+
+-- A jump without a condition is no load and no store.
+jump_quiet : (c : ℕ) → always_jumps c ≡ true → accesses c ≡ false
+unfolding always_jumps accesses jumps_by_register field
+jump_quiet c h = grind_qf
+
+mod _ (r : ℕ → Done) (x : ℕ → State) (got : ℕ → ℕ) (n : ℕ) (run : Run r x got n) where
+  abbrev reads : ℕ → ℕ → Type 0
+  reads = Reads_at r x
+
+  abbrev writes : ℕ → ℕ → ℕ → Type 0
+  writes = Writes_at r x
+
+  abbrev Sample : ℕ → Type 0
+  Sample = ontime.Claim.Sample r x
+
+  abbrev Status : ℕ → Type 0
+  Status = ontime.Claim.Status r x
+
+  abbrev Buttons : ℕ → Type 0
+  Buttons = ontime.Claim.Buttons r x
+
+  abbrev Sets : ℕ → Type 0
+  Sets = ontime.Claim.Sets r x
+
+  abbrev Was : ℕ → Bool → Type 0
+  Was = ontime.Claim.Was r x
+
+  zeros : ℕ → ℕ
+  zeros i = 0
+
+  N : ℕ → ℕ → ℕ
+  N = watch motor_rules r x got zeros zeros
+
+  -- What the names in the rules stand for before the instruction `suc j`.
+  abbrev names : ℕ → Name → ℕ
+  names = now motor_rules r x got zeros zeros
+
+  at_start : Agrees (names 0) (starting first) (x 1) zeros
+  unfolding first starting zeros AllThere AllHold Holds equal eval passes look now names_now watch
+  at_start = record { regs = λ a. refl; ram = tt; facts = (refl, tt); noted = λ j. refl }
+
+  at_entry : stop_at stops (r 1).pc ≡ some first
+  unfolding stops stop_at
+  at_entry = rw run.starts refl
+
+  right_at :
+      (j : ℕ) → suc j < n
+      → Right motor_rules marks (names j) (r (suc j)) (x (suc j)) (meaning (r (suc j)).pc (r (suc j)).code)
+  unfolding all_todo
+  right_at j l =
+      right_all controller motor_rules marks stops 200 r x got zeros zeros n run.follows run.computes all_met
+        first at_entry at_start j l
+
+  was_on : (k : ℕ) (b : Bool) → Was k b → (Sets k → ⊥) → Was (suc k) b
+  unfolding ontime.Claim.Was
+  was_on k true (p, last, w) now_ = (p, last_on Sets k p last now_, w)
+  was_on k false (inl (p, last, w)) now_ = inl (p, last_on Sets k p last now_, w)
+  was_on k false (inr none_) now_ = inr (none_on Sets 0 k none_ now_)
+
+  -- It was on, or it was not.
+  was_one : (k : ℕ) (b : Bool) → Was k b → Was k false → b ≡ false
+  unfolding ontime.Claim.Was None Last ontime.Claim.Sets Writes_at
+  was_one k false _ _ = refl
+  was_one k true (p, last, on) (inr none_) = absurd (none_ p last.0 last.1 last.2)
+  was_one k true (p, last, on) (inl (p', last', off)) = absurd (same (last_same Sets k p p' last last'))
+    where
+      same : p ≡ p' → ⊥
+      same e =
+          not_both 8 0 refl refl
+            (one_value (meaning (r p).pc (r p).code) (x p) 4 4 0xd0000010 0xd0000010 8 0 on (rw e off))
+
+  -- What the watcher has noted before the instruction `suc j` is what the program has read.
+  record Seen (j : ℕ) : Type 0 where
+    pub sample :
+        N j 4 ≡ 1
+        → (a : ℕ) × Last Sample (suc j) a × (N j 1 ≡ got a) × None Sets a (suc j)
+    pub status :
+        N j 5 ≡ 1
+        → (a b : ℕ) × Last Sample (suc j) a × Last Status (suc j) b × (a < b) × (N j 1 ≡ got a)
+          × (N j 2 ≡ got b) × None Sets a (suc j)
+    pub buttons :
+        N j 6 ≡ 1
+        → (c : ℕ) × Last Buttons (suc j) c × (N j 3 ≡ got c) × None Sets c (suc j)
+    pub was : Was (suc j) (eqb (N j 0) 1)
+
+  event_at :
+      (j : ℕ) → suc j < n
+      → Event (meaning (r (suc j)).pc (r (suc j)).code) (x (suc j)) (got (suc j)) (names j) (N j) (N (suc j))
+  unfolding watch names_now now N
+  event_at j l =
+      event (r (suc j)) (x (suc j)) (got (suc j)) (names j) (N j) (ap (λ z. got (suc z)) plain) (λ k. refl)
+        (meaning (r (suc j)).pc (r (suc j)).code) (right_at j l)
+    where
+      plain : j + 0 ≡ j
+      plain = omega
+
+  seen_first : Seen 0
+  unfolding watch zeros ontime.Claim.Was None N
+  seen_first = record {
+    sample = λ h. absurd (not_one h); status = λ h. absurd (not_one h); buttons = λ h. absurd (not_one h);
+    was = inr (λ i a b here. absurd omega);
+  }
+
+  -- What stays as it was, if the next instruction does not touch it.
+  mod _ (j : ℕ) (seen : Seen j) (no_set : Sets (suc j) → ⊥) where
+    keep_sample :
+        (Sample (suc j) → ⊥) → N (suc j) 4 ≡ N j 4 → N (suc j) 1 ≡ N j 1 → N (suc j) 4 ≡ 1
+        → (a : ℕ) × Last Sample (suc (suc j)) a × (N (suc j) 1 ≡ got a) × None Sets a (suc (suc j))
+    keep_sample no_sample e4 e1 h =
+        let (a, last, is, none_) = seen.sample (sym e4 ∙ h) in
+        (a, last_on Sample (suc j) a last no_sample, e1 ∙ is, none_on Sets a (suc j) none_ no_set)
+
+    keep_status :
+        (Sample (suc j) → ⊥) → (Status (suc j) → ⊥) → N (suc j) 5 ≡ N j 5 → N (suc j) 1 ≡ N j 1
+        → N (suc j) 2 ≡ N j 2 → N (suc j) 5 ≡ 1
+        → (a b : ℕ) × Last Sample (suc (suc j)) a × Last Status (suc (suc j)) b × (a < b)
+          × (N (suc j) 1 ≡ got a) × (N (suc j) 2 ≡ got b) × None Sets a (suc (suc j))
+    keep_status no_sample no_status e5 e1 e2 h =
+        let (a, b, last, last', less, is, is', none_) = seen.status (sym e5 ∙ h) in
+        (a, b, last_on Sample (suc j) a last no_sample, last_on Status (suc j) b last' no_status, less,
+          e1 ∙ is, e2 ∙ is', none_on Sets a (suc j) none_ no_set)
+
+    keep_buttons :
+        (Buttons (suc j) → ⊥) → N (suc j) 6 ≡ N j 6 → N (suc j) 3 ≡ N j 3 → N (suc j) 6 ≡ 1
+        → (c : ℕ) × Last Buttons (suc (suc j)) c × (N (suc j) 3 ≡ got c) × None Sets c (suc (suc j))
+    keep_buttons no_buttons e6 e3 h =
+        let (c, last, is, none_) = seen.buttons (sym e6 ∙ h) in
+        (c, last_on Buttons (suc j) c last no_buttons, e3 ∙ is, none_on Sets c (suc j) none_ no_set)
+
+    keep_was : N (suc j) 0 ≡ N j 0 → Was (suc (suc j)) (eqb (N (suc j) 0) 1)
+    keep_was e0 = rw e0 (was_on (suc j) (eqb (N j 0) 1) seen.was no_set)
+
+  now_set :
+      (j v : ℕ) → writes 0xd0000010 v (suc j) → (b : Bool) → v ≡ cond b 8 0 → Was (suc (suc j)) b
+  unfolding ontime.Claim.Was ontime.Claim.Sets
+  now_set j v here true e = (suc j, last_new Sets (suc j) omega (v, here), rw (← e) here)
+  now_set j v here false e = inl (suc j, last_new Sets (suc j) omega (v, here), rw (← e) here)
+
+  seen_next : (j : ℕ) → suc j < n → Seen j → Seen (suc j)
+  unfolding ontime.Claim.Sets Reads_at Writes_at Last eval passes
+  seen_next j l seen = go (event_at j l)
+    where
+      go :
+          Event (meaning (r (suc j)).pc (r (suc j)).code) (x (suc j)) (got (suc j)) (names j) (N j) (N (suc j))
+          → Seen (suc j)
+      go (Event.sample here no_status no_buttons no_set new) = record {
+        sample = λ h. (suc j, last_new Sample (suc j) omega here, new 1, none_new Sets (suc j));
+        status = λ h. absurd (not_one (sym (new 5) ∙ h));
+        buttons = keep_buttons j seen (λ w. no_set w.0 w.1) no_buttons (new 6) (new 3);
+        was = keep_was j seen (λ w. no_set w.0 w.1) (new 0);
+      }
+      go (Event.status no_sample here no_buttons no_set new) = record {
+        sample = keep_sample j seen (λ w. no_set w.0 w.1) no_sample (new 4) (new 1);
+        status = λ h.
+            let (a, last, is, none_) = seen.sample (sym (new 5) ∙ h) in
+            (a, suc j, last_on Sample (suc j) a last no_sample, last_new Status (suc j) omega here, last.1,
+              new 1 ∙ is, new 2, none_on Sets a (suc j) none_ (λ w. no_set w.0 w.1));
+        buttons = keep_buttons j seen (λ w. no_set w.0 w.1) no_buttons (new 6) (new 3);
+        was = keep_was j seen (λ w. no_set w.0 w.1) (new 0);
+      }
+      go (Event.buttons no_sample no_status here no_set new) = record {
+        sample = keep_sample j seen (λ w. no_set w.0 w.1) no_sample (new 4) (new 1);
+        status = keep_status j seen (λ w. no_set w.0 w.1) no_sample no_status (new 5) (new 1) (new 2);
+        buttons = λ h. (suc j, last_new Buttons (suc j) omega here, new 3, none_new Sets (suc j));
+        was = keep_was j seen (λ w. no_set w.0 w.1) (new 0);
+      }
+      go (Event.nothing no_sample no_status no_buttons no_set new) = record {
+        sample = keep_sample j seen (λ w. no_set w.0 w.1) no_sample (new 4) (new 1);
+        status = keep_status j seen (λ w. no_set w.0 w.1) no_sample no_status (new 5) (new 1) (new 2);
+        buttons = keep_buttons j seen (λ w. no_set w.0 w.1) no_buttons (new 6) (new 3);
+        was = keep_was j seen (λ w. no_set w.0 w.1) (new 0);
+      }
+      go (Event.sets no_sample no_status no_buttons v here e1 e2 new) = record {
+        sample = λ h. absurd (not_one (sym (new 4) ∙ h));
+        status = λ h. absurd (not_one (sym (new 5) ∙ h));
+        buttons = λ h. absurd (not_one (sym (new 6) ∙ h));
+        was = rw (new 0) (now_set j v here (eqb (eval (names j) decided) 1) e1);
+      }
+
+  seen_all : (j : ℕ) → j < n → Seen j
+  seen_all zero l = seen_first
+  seen_all (suc j) l = seen_next j l (seen_all j omega)
+
+  pub every_setting : EverySetting r x got n
+  unfolding EverySetting Writes_at now names_now N eval passes
+  every_setting zero v pos l here = absurd omega
+  every_setting (suc j) v pos l here = go (event_at j l) (seen_all j omega)
+    where
+      go :
+          Event (meaning (r (suc j)).pc (r (suc j)).code) (x (suc j)) (got (suc j)) (names j) (N j) (N (suc j))
+          → Seen j
+          → (a b c : ℕ) × (was : Bool)
+            × Last Sample (suc j) a × Last Status (suc j) b × Last Buttons (suc j) c × (a < b)
+            × None Sets a (suc j) × None Sets c (suc j)
+            × Was (suc j) was
+            × (v ≡ cond (may_run (got a) (got b) (got c) was) 8 0)
+      go (Event.sample _ _ _ no_set _) seen = absurd (no_set v here)
+      go (Event.status _ _ _ no_set _) seen = absurd (no_set v here)
+      go (Event.buttons _ _ _ no_set _) seen = absurd (no_set v here)
+      go (Event.nothing _ _ _ no_set _) seen = absurd (no_set v here)
+      go (Event.sets _ _ _ v' here' e1 e2 _) seen =
+          let both : (N j 5 ≡ 1) × (N j 6 ≡ 1) = fresh _ _ (eqb (eval (names j) decided) 1) v' e1 e2 in
+          let (a, b, last_a, last_b, less, is_a, is_b, none_a) = seen.status both.0 in
+          let (c, last_c, is_c, none_c) = seen.buttons both.1 in
+          (a, b, c, eqb (N j 0) 1, last_a, last_b, last_c, less, none_a, none_c, seen.was,
+            one_value (meaning (r (suc j)).pc (r (suc j)).code) (x (suc j)) _ _ _ _ v v' here here' ∙ e1
+              ∙ ap (λ z. cond z 8 0) (plain_rule (names j) ∙ rw (is_a, is_b, is_c) refl))
+
+  -- Time goes on.
+  grows : (i j : ℕ) → i ≤ j → j ≤ n → (r i).finish ≤ (r j).finish
+  grows i zero l l' = let e : i ≡ 0 = omega in rw e omega
+  grows i (suc j) l l' = go (λ h. grows i j h omega) which
+    where
+      which : (i ≤ j) ⊎ (i ≡ suc j)
+      which = omega
+      go :
+          ((h : i ≤ j) → (r i).finish ≤ (r j).finish) → (i ≤ j) ⊎ (i ≡ suc j)
+          → (r i).finish ≤ (r (suc j)).finish
+      go before (inl h) = omega (before h, run.follows.later j omega)
+      go before (inr e) = rw e omega
+
+  covered : (j : ℕ) → suc j ≤ n → Covered r j
+  unfolding all_todo
+  covered j l =
+      covered_all controller motor_rules marks stops 200 r x got zeros zeros n run.follows run.computes all_met
+        first at_entry at_start j l
+
+  quick : (i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc
+  unfolding marks Prompt Covered
+  quick zero l = omega (run.follows.waits 0 l (λ i none_. absurd omega) (jump_quiet (r 0).code run.follows.begins.1))
+  quick (suc j) l =
+      (right_at j l).prompt (run.prompt (suc j) l) (run.follows.waits (suc j) l (covered (suc j) omega))
+
+  -- The same run, one instruction shorter.
+  shorter : (k : ℕ) → suc k ≤ n → Follows controller r k
+  shorter k l = record {
+    begins = run.follows.begins;
+    code = λ i h. run.follows.code i omega;
+    way = λ i h. run.follows.way i omega;
+    waits = λ i h. run.follows.waits i omega;
+    rule = λ i h. run.follows.rule i omega;
+    later = λ i h. run.follows.later i omega;
+  }
+
+  -- Is there a setting to "off" among the instructions before `b` that finish after `t`?
+  search :
+      (t b : ℕ)
+      → ((m : ℕ) × (m < b) × (t < (r m).finish) × writes 0xd0000010 0 m)
+        ⊎ ((m : ℕ) → m < b → t < (r m).finish → writes 0xd0000010 0 m → ⊥)
+  unfolding Writes_at Writes
+  search t zero = inr (λ m h _ _. absurd omega)
+  search t (suc b) = go (search t b) (time (r b).finish) (writes? (meaning (r b).pc (r b).code) (x b) 0xd0000010 0)
+    where
+      time : (f : ℕ) → (t < f) ⊎ (f ≤ t)
+      time f = omega
+      which : (m : ℕ) → m < suc b → (m < b) ⊎ (m ≡ b)
+      which m h = omega
+      go :
+          ((m : ℕ) × (m < b) × (t < (r m).finish) × writes 0xd0000010 0 m)
+            ⊎ ((m : ℕ) → m < b → t < (r m).finish → writes 0xd0000010 0 m → ⊥)
+          → (t < (r b).finish) ⊎ ((r b).finish ≤ t)
+          → writes 0xd0000010 0 b ⊎ (writes 0xd0000010 0 b → ⊥)
+          → ((m : ℕ) × (m < suc b) × (t < (r m).finish) × writes 0xd0000010 0 m)
+            ⊎ ((m : ℕ) → m < suc b → t < (r m).finish → writes 0xd0000010 0 m → ⊥)
+      go (inl (m, below, after, off)) _ _ = inl (m, omega, after, off)
+      go (inr none_) (inl after) (inl off) = inl (b, omega, after, off)
+      go (inr none_) (inr before) _ =
+          inr (λ m h after off. case_ (which m h) (λ l. none_ m l after off) (λ e. omega (rw e at after, before)))
+      go (inr none_) _ (inr on_) =
+          inr (λ m h after off. case_ (which m h) (λ l. none_ m l after off) (λ e. on_ (rw e at off)))
+
+  unfoldable Off_soon : ℕ → Type 0
+  Off_soon t =
+      (k : ℕ) × (0 < k) × (k < n) × (t < (r k).finish) × ((r k).finish ≤ t + 439) × writes 0xd0000010 0 k
+
+  -- A setting that comes after the sample `j` rests on a reading `q` that is not older than `j`; and if the
+  -- answer to that was bad, then it is set to "off".
+  unfoldable Rests : (ℕ → Type 0) → (ℕ → Bool) → Type 0
+  Rests What bad =
+      (j k v : ℕ) → j < k → k < n → Sample j → writes 0xd0000010 v k
+      → (q : ℕ) × (j ≤ q) × (q < k) × What q × (bad (got q) ≡ true → v ≡ 0)
+
+  on_sample : Rests Sample too_high
+  unfolding Rests EverySetting Last
+  on_sample j k v j_k k_n read set =
+      let (a, b, c, was, last_a, last_b, last_c, a_b, none_a, none_c, was_, e) =
+            every_setting k v omega k_n set in
+      (a, latest Sample k a j last_a j_k read, last_a.1, last_a.2, λ h. too_high_off _ _ _ v was h e)
+
+  on_status : Rests Status (bit 10)
+  unfolding Rests EverySetting Last
+  on_status j k v j_k k_n read set =
+      let (a, b, c, was, last_a, last_b, last_c, a_b, none_a, none_c, was_, e) =
+            every_setting k v omega k_n set in
+      (b, omega (latest Sample k a j last_a j_k read, a_b), last_b.1, last_b.2, λ h. error_off _ _ _ v was h e)
+
+  off_soon : (What : ℕ → Type 0) (bad : ℕ → Bool) → Rests What bad → OffSoon r x got n What bad
+  unfolding OffSoon Reacts marks Reads_at Writes_at Off_soon Rests
+  off_soon What bad rests t begun long all_bad =
+      let (j, k, j_k, k_n, j_late, at_sensor, at_pin, k_soon) =
+            in_time r (n - 1) (shorter (n - 1) omega) (λ i h. quick i omega) run.starts t begun omega in
+      go j k j_k omega j_late at_sensor at_pin k_soon
+    where
+      after_start : (m : ℕ) → t < (r m).finish → 0 < m
+      after_start zero h = omega
+      after_start (suc m) h = omega
+      -- The setting `k` rests on the reading `q`, which was done after `t`. Either the motor had been
+      -- switched off before that, or the answer was bad.
+      by_reading :
+          (k v q : ℕ) → 0 < k → k < n → (r k).finish ≤ t + 439 → writes 0xd0000010 v k
+          → q < k → 0 < q → What q → t < (r q).finish → (bad (got q) ≡ true → v ≡ 0)
+          → ((m : ℕ) × (m < q) × (t < (r m).finish) × writes 0xd0000010 0 m)
+            ⊎ ((m : ℕ) → m < q → t < (r m).finish → writes 0xd0000010 0 m → ⊥)
+          → Off_soon t
+      by_reading k v q k0 k_n soon set q_k q0 read late off (inl (m, m_q, after, here)) =
+          (m, after_start m after, omega, after, omega (grows m k omega omega, soon), here)
+      by_reading k v q k0 k_n soon set q_k q0 read late off (inr none_) =
+          (k, k0, k_n, omega (grows q k omega omega, late), soon,
+            rw⁻¹ (off (all_bad q q0 omega late none_ read)) set)
+      go :
+          (j k : ℕ) → j < k → k < n → t < (r j).finish → sensor (r j).pc ≡ true → pin (r k).pc ≡ true
+          → (r k).finish ≤ t + 439 → Off_soon t
+      go zero k j_k k_n j_late at_sensor at_pin k_soon = absurd omega
+      go (suc j) zero j_k k_n j_late at_sensor at_pin k_soon = absurd omega
+      go (suc j) (suc k) j_k k_n j_late at_sensor at_pin k_soon =
+          let (v, set) = (right_at k k_n).pin at_pin in
+          let (q, j_q, q_k, read, off) =
+                rests (suc j) (suc k) v j_k k_n ((right_at j omega).sensor at_sensor) set in
+          by_reading (suc k) v q omega k_n k_soon set q_k omega read
+            (omega (grows (suc j) q j_q (omega (q_k, k_n)), j_late)) off (search t q)
+
+  pub off_in_time : OffInTime r x got n
+  unfolding OffInTime
+  off_in_time = (off_soon Sample too_high on_sample, off_soon Status (bit 10) on_status)
+
+  -- ON AGAIN ONLY BY A PRESS. If the program switches the pin on, and it was not on before, then since the
+  -- last setting it has read a sample that is fine, a status without an error, and the reset button pressed.
+  pub on_by_a_press :
+      (k : ℕ) → 0 < k → k < n → writes 0xd0000010 8 k → Was k false
+      → (a b c : ℕ)
+        × Last Sample k a × Last Status k b × Last Buttons k c × (a < b)
+        × None Sets a k × None Sets c k
+        × (too_high (got a) ≡ false) × (bit 10 (got b) ≡ false) × (bit 2 (got c) ≡ true)
+  unfolding may_run EverySetting
+  on_by_a_press k pos l here off =
+      let (a, b, c, was, last_a, last_b, last_c, a_b, none_a, none_c, was_, e) = every_setting k 8 pos l here in
+      let (fine, right, press) =
+            by_press (too_high (got a)) (bit 10 (got b)) (bit 2 (got c)) was 8 refl (was_one k was was_ off) e in
+      (a, b, c, last_a, last_b, last_c, a_b, none_a, none_c, fine, right, press)
+
+  unfoldable Between : ℕ → ℕ → Type 0
+  Between k i =
+      (a b c : ℕ)
+      × (k < a) × Sample a × (too_high (got a) ≡ false)
+      × (a < b) × (b < i) × Status b × (bit 10 (got b) ≡ false)
+      × (k < c) × (c < i) × Buttons c × (bit 2 (got c) ≡ true)
+
+  pub stays_off : StaysOff r x got n
+  unfolding StaysOff EverySetting Between ontime.Claim.Was Last None ontime.Claim.Sets Writes_at Reads_at
+  stays_off k i pos less l off on_ = by_steps i i omega less l on_
+    where
+      by_steps : (d i : ℕ) → i ≤ d → k < i → i < n → writes 0xd0000010 8 i → Between k i
+      by_steps zero i small less l on_ = absurd omega
+      by_steps (suc d) i small less l on_ =
+          let (a, b, c, was, _, _, _, _, _, _, was_, _) = every_setting i 8 omega l on_ in
+          by_was i less l on_ was was_ (λ p below. by_steps d p omega)
+        where
+          -- What is read after the last setting before `i` is read after `k`.
+          later : (i a at : ℕ) → k < i → None Sets a i → reads at a → k < a
+          later i a at k_i none_ read = go which
+            where
+              which : (k < a) ⊎ ((a ≡ k) ⊎ (a < k))
+              which = omega
+              go : (k < a) ⊎ ((a ≡ k) ⊎ (a < k)) → k < a
+              go (inl h) = h
+              go (inr (inl e)) =
+                  absurd (not_both_ways (meaning (r k).pc (r k).code) (x k) at 0xd0000010 0 (rw e at read) off)
+              go (inr (inr h)) = absurd (none_ k h k_i (0, off))
+          by_was :
+              (i : ℕ) → k < i → i < n → writes 0xd0000010 8 i → (was : Bool) → Was i was
+              → ((p : ℕ) → p < i → k < p → p < n → writes 0xd0000010 8 p → Between k p)
+              → Between k i
+          by_was i k_i l on_ false was_ before =
+              let (a, b, c, last_a, last_b, last_c, a_b, none_a, none_c, fine, right, press) =
+                    on_by_a_press i omega l on_ was_ in
+              (a, b, c, later i a 0x400a0004 k_i none_a last_a.2, last_a.2, fine, a_b, last_b.1, last_b.2, right,
+                later i c 0xd0000004 k_i none_c last_c.2, last_c.1, last_c.2, press)
+          by_was i k_i l on_ true (p, last, on_p) before = go which
+            where
+              k_p : k ≤ p
+              k_p = latest Sets i p k last k_i (0, off)
+              which : (k < p) ⊎ (p ≡ k)
+              which = omega k_p
+              go : (k < p) ⊎ (p ≡ k) → Between k i
+              go (inr e) =
+                  absurd
+                    (not_both 8 0 refl refl
+                      (one_value (meaning (r k).pc (r k).code) (x k) 4 4 0xd0000010 0xd0000010 8 0 (rw e at on_p) off))
+              go (inl h) =
+                  let (a, b, c, k_a, read_a, fine, a_b, b_p, read_b, right, k_c, c_p, read_c, press) =
+                        before p last.1 h omega on_p in
+                  (a, b, c, k_a, read_a, fine, a_b, omega (b_p, last.1), read_b, right, k_c, omega (c_p, last.1),
+                    read_c, press)
+
+  pub stores_only : StoresOnly r x got n
+  unfolding StoresOnly
+  stores_only zero size a v pos l here = absurd omega
+  stores_only (suc j) size a v pos l here = go (inside size a) refl
+    where
+      go :
+          (c : Bool) → inside size a ≡ c
+          → (c ≡ true) ⊎ ((size ≡ 4) × ((a ≡ 0xd0000010) ⊎ ((a ≡ 0x400a0000) ⊎ (a ≡ 0x40070000))))
+      go true h = inl refl
+      go false h =
+          let (four, ok) = (right_at j l).tells size a v here h in
+          inr (four, may_store (names j) v a ok)
+
+  pub loads_only : LoadsOnly r x got n
+  unfolding LoadsOnly
+  loads_only zero size a pos l here = absurd omega
+  loads_only (suc j) size a pos l here = go (inside size a) refl
+    where
+      go :
+          (c : Bool) → inside size a ≡ c
+          → (c ≡ true)
+            ⊎ ((size ≡ 4) × ((a ≡ 0x400a0004) ⊎ ((a ≡ 0x400a0000) ⊎ ((a ≡ 0xd0000004) ⊎ (a ≡ 0x40070018)))))
+      go true h = inl refl
+      go false h =
+          let (four, ok) = (right_at j l).asks size a here h in
+          inr (four, may_load a ok)

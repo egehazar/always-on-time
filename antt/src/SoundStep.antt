@@ -1,0 +1,1229 @@
+-- The path follower is right, second part: one instruction. If what is known fits the registers and
+-- memory before it, and its claims hold, then one of the ways fits what comes after it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from ontime.Instr use accesses, always_jumps, jumps_by_register
+from ontime.Meaning use Arg, Fun, Op, Test, apply, passes
+from ontime.Rule use Done, Goes, Memory, names, on
+from ontime.Runs use
+    Does, Reads, State, Waits, Writes, address, arg, bytes, get, inside, put, ram_after, regs_after,
+    stored, takes
+from ontime.SoundVal use combine_ok, decided_ok, subst_ok
+from ontime.Symbolic use
+    AllHold, Fact, Holds, Known, Marks, Name, Outcome, Place, Rules, Val, agree, all_of_memory, as_stored, away,
+    branch_on, combine, decided, equal, eval, forget, from_here, goes_in, in_one, in_part, jump_by, load_from, look,
+    never, noting, older, one_way, outcome, part, place, recall, refuse, remembered, set_reg, spared, stays_in,
+    store_to, straight, subst, unmarked, value, with_fact, written
+from ontime.Watch use AllRight, Named, Obeys, notes_after, update
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+
+-- MEMORY. What a store leaves in the bytes that it writes, and in all others.
+bytes_same :
+    (ram ram' : ℕ → ℕ) → ((a : ℕ) → ram' a ≡ ram a) → (n a : ℕ) → bytes ram' n a ≡ bytes ram n a
+unfolding bytes
+bytes_same ram ram' h zero a = refl
+bytes_same ram ram' h (suc n) a = rw (h a, bytes_same ram ram' h n (suc a))
+
+stored_apart :
+    (ram : ℕ → ℕ) (n a v b : ℕ) → (b < a) ⊎ (a + n ≤ b) → stored ram n a v b ≡ ram b
+unfolding stored
+stored_apart ram n a v b h = grind_qf
+
+bytes_apart :
+    (ram : ℕ → ℕ) (n a v k b : ℕ) → (b + k ≤ a) ⊎ (a + n ≤ b)
+    → bytes (stored ram n a v) k b ≡ bytes ram k b
+unfolding bytes
+bytes_apart ram n a v zero b h = refl
+bytes_apart ram n a v (suc k) b h =
+    rw (stored_apart ram n a v b (near h), bytes_apart ram n a v k (suc b) (far h))
+  where
+    near : (b + suc k ≤ a) ⊎ (a + n ≤ b) → (b < a) ⊎ (a + n ≤ b)
+    near (inl l) = inl omega
+    near (inr l) = inr l
+    far : (b + suc k ≤ a) ⊎ (a + n ≤ b) → (suc b + k ≤ a) ⊎ (a + n ≤ suc b)
+    far (inl l) = inl omega
+    far (inr l) = inr omega
+
+stored_at :
+    (ram : ℕ → ℕ) (n a v b i : ℕ) → b ≡ a + i → i < n → stored ram n a v b ≡ v / 256 ^ i % 256
+unfolding stored
+stored_at ram n a v b i e l = let d : b - a ≡ i = omega in rw d grind_qf
+
+bytes_stored :
+    (ram : ℕ → ℕ) (n a v : ℕ) → (eqb n 1 || eqb n 2 || eqb n 4) ≡ true
+    → bytes (stored ram n a v) n a ≡ v % 256 ^ n
+unfolding bytes
+bytes_stored ram n a v h = go sizes
+  where
+    sizes : (n ≡ 1) ⊎ ((n ≡ 2) ⊎ (n ≡ 4))
+    sizes = grind_qf
+    go : (n ≡ 1) ⊎ ((n ≡ 2) ⊎ (n ≡ 4)) → bytes (stored ram n a v) n a ≡ v % 256 ^ n
+    go (inl e) = rw e (rw (stored_at ram 1 a v a 0 omega omega) omega)
+    go (inr (inl e)) =
+        rw e (rw (stored_at ram 2 a v a 0 omega omega, stored_at ram 2 a v (suc a) 1 omega omega) omega)
+    go (inr (inr e)) =
+        rw e
+          (rw (stored_at ram 4 a v a 0 omega omega, stored_at ram 4 a v (suc a) 1 omega omega,
+              stored_at ram 4 a v (suc (suc a)) 2 omega omega,
+              stored_at ram 4 a v (suc (suc (suc a))) 3 omega omega)
+            omega)
+
+-- What is known about memory: every entry of the list.
+unfoldable pub AllThere : (Name → ℕ) → (ℕ → ℕ) → List (ℕ × ℕ × Val) → Type 0
+AllThere ρ ram [] = Unit
+AllThere ρ ram (e ∷ l) = (bytes ram e.1 e.0 ≡ eval ρ e.2) × AllThere ρ ram l
+
+there_same :
+    (ρ : Name → ℕ) (ram ram' : ℕ → ℕ) → ((a : ℕ) → ram' a ≡ ram a) → (l : List (ℕ × ℕ × Val))
+    → AllThere ρ ram l → AllThere ρ ram' l
+unfolding AllThere
+there_same ρ ram ram' h [] t = tt
+there_same ρ ram ram' h (e ∷ l) t =
+    (bytes_same ram ram' h e.1 e.0 ∙ t.0, there_same ρ ram ram' h l t.1)
+
+-- The bytes went somewhere into the `w` bytes from address `b` upwards.
+forget_ok :
+    (ρ : Name → ℕ) (ram : ℕ → ℕ) (n a v w b : ℕ) → b ≤ a → a + n ≤ b + w → (l : List (ℕ × ℕ × Val))
+    → AllThere ρ ram l → AllThere ρ (stored ram n a v) (forget l w b)
+unfolding AllThere forget
+forget_ok ρ ram n a v w b low high [] t = tt
+forget_ok ρ ram n a v w b low high (e ∷ l) t =
+    go (leb (e.0 + e.1) b || leb (b + w) e.0) refl (forget_ok ρ ram n a v w b low high l t.1)
+  where
+    go :
+        (c : Bool) → (leb (e.0 + e.1) b || leb (b + w) e.0) ≡ c
+        → AllThere ρ (stored ram n a v) (forget l w b)
+        → AllThere ρ (stored ram n a v) (cond c (e ∷ forget l w b) (forget l w b))
+    go false h later = later
+    go true h later = (bytes_apart ram n a v e.1 e.0 (apart h) ∙ t.0, later)
+      where
+        apart :
+            (leb (e.0 + e.1) b || leb (b + w) e.0) ≡ true → (e.0 + e.1 ≤ a) ⊎ (a + n ≤ e.0)
+        apart h = grind_qf
+
+-- One byte or two of a longer value.
+one_byte :
+    (ram : ℕ → ℕ) (m k b : ℕ) → k < m → m ≤ 4
+    → bytes ram m b / 2 ^ (8 * k % 32) % 256 ≡ ram (b + k) % 256
+unfolding bytes
+one_byte ram zero k b h l = absurd omega
+one_byte ram (suc m) zero b h l =
+    let p : 2 ^ (8 * 0 % 32) ≡ 1 = refl in
+    let z : b + 0 ≡ b = omega in
+    let u : bytes ram (suc m) b ≡ ram b % 256 + 256 * bytes ram m (suc b) = refl in
+    rw (p, z) (omega u)
+one_byte ram (suc zero) (suc k) b h l = absurd omega
+one_byte ram (suc (suc m)) (suc zero) b h l =
+    let p : 2 ^ (8 * 1 % 32) ≡ 256 = refl in
+    let z : b + 1 ≡ suc b = omega in
+    let u : bytes ram (suc (suc m)) b
+        ≡ ram b % 256 + 256 * (ram (suc b) % 256 + 256 * bytes ram m (suc (suc b))) = refl in
+    rw (p, z) (omega u)
+one_byte ram (suc (suc zero)) (suc (suc k)) b h l = absurd omega
+one_byte ram (suc (suc (suc m))) (suc (suc zero)) b h l =
+    let p : 2 ^ (8 * 2 % 32) ≡ 65536 = refl in
+    let z : b + 2 ≡ suc (suc b) = omega in
+    let u : bytes ram (suc (suc (suc m))) b
+        ≡ ram b % 256
+            + 256 * (ram (suc b) % 256
+              + 256 * (ram (suc (suc b)) % 256 + 256 * bytes ram m (suc (suc (suc b))))) = refl in
+    rw (p, z) (omega u)
+one_byte ram (suc (suc (suc zero))) (suc (suc (suc k))) b h l = absurd omega
+one_byte ram (suc (suc (suc (suc m)))) (suc (suc (suc zero))) b h l =
+    let p : 2 ^ (8 * 3 % 32) ≡ 16777216 = refl in
+    let z : b + 3 ≡ suc (suc (suc b)) = omega in
+    let u : bytes ram (suc (suc (suc (suc m)))) b
+        ≡ ram b % 256
+            + 256 * (ram (suc b) % 256
+              + 256 * (ram (suc (suc b)) % 256
+                + 256 * (ram (suc (suc (suc b))) % 256 + 256 * bytes ram m (suc (suc (suc (suc b))))))) =
+        refl in
+    rw (p, z) (omega u)
+one_byte ram (suc (suc (suc (suc m)))) (suc (suc (suc (suc k)))) b h l = absurd omega
+
+two_bytes :
+    (ram : ℕ → ℕ) (m k b : ℕ) → k + 2 ≤ m → m ≤ 4
+    → bytes ram m b / 2 ^ (8 * k % 32) % 65536 ≡ ram (b + k) % 256 + 256 * (ram (suc (b + k)) % 256)
+two_bytes ram m zero b h l =
+    let p : 2 ^ (8 * 0 % 32) ≡ 1 = refl in
+    let q : 2 ^ (8 * 1 % 32) ≡ 256 = refl in
+    let z : b + 1 ≡ suc (b + 0) = omega in
+    let low : bytes ram m b / 1 % 256 ≡ ram (b + 0) % 256 = rw p at (one_byte ram m 0 b omega l) in
+    let high : bytes ram m b / 256 % 256 ≡ ram (suc (b + 0)) % 256 = rw (q, z) at (one_byte ram m 1 b omega l) in
+    rw p (omega (low, high))
+two_bytes ram m (suc zero) b h l =
+    let p : 2 ^ (8 * 1 % 32) ≡ 256 = refl in
+    let q : 2 ^ (8 * 2 % 32) ≡ 65536 = refl in
+    let z : b + 2 ≡ suc (b + 1) = omega in
+    let low : bytes ram m b / 256 % 256 ≡ ram (b + 1) % 256 = rw p at (one_byte ram m 1 b omega l) in
+    let high : bytes ram m b / 65536 % 256 ≡ ram (suc (b + 1)) % 256 = rw (q, z) at (one_byte ram m 2 b omega l) in
+    rw p (omega (low, high))
+two_bytes ram m (suc (suc zero)) b h l =
+    let p : 2 ^ (8 * 2 % 32) ≡ 65536 = refl in
+    let q : 2 ^ (8 * 3 % 32) ≡ 16777216 = refl in
+    let z : b + 3 ≡ suc (b + 2) = omega in
+    let low : bytes ram m b / 65536 % 256 ≡ ram (b + 2) % 256 = rw p at (one_byte ram m 2 b omega l) in
+    let high : bytes ram m b / 16777216 % 256 ≡ ram (suc (b + 2)) % 256 = rw (q, z) at (one_byte ram m 3 b omega l) in
+    rw p (omega (low, high))
+two_bytes ram m (suc (suc (suc k))) b h l = absurd omega
+
+a_part :
+    (ρ : Name → ℕ) (ram : ℕ → ℕ) (n k m b a : ℕ) (v : Val) → (n ≡ 1) ⊎ (n ≡ 2) → a ≡ b + k → k + n ≤ m
+    → m ≤ 4 → bytes ram m b ≡ eval ρ v → bytes ram n a ≡ eval ρ (part n k v)
+unfolding part eval apply bytes
+a_part ρ ram n k m b a v (inl e) at l four is =
+    rw (e, at, combine_ok ρ Fun.zext_b (combine Fun.srl v (Val.num (8 * k))) (Val.num 0),
+        combine_ok ρ Fun.srl v (Val.num (8 * k)), ← is)
+      (omega (one_byte ram m k b omega four))
+a_part ρ ram n k m b a v (inr e) at l four is =
+    rw (e, at, combine_ok ρ Fun.zext_h (combine Fun.srl v (Val.num (8 * k))) (Val.num 0),
+        combine_ok ρ Fun.srl v (Val.num (8 * k)), ← is)
+      (omega (two_bytes ram m k b omega four))
+
+pub recall_ok :
+    (ρ : Name → ℕ) (ram : ℕ → ℕ) (l : List (ℕ × ℕ × Val)) → AllThere ρ ram l → (n a : ℕ) (v : Val)
+    → recall l n a ≡ some v → bytes ram n a ≡ eval ρ v
+unfolding AllThere recall
+recall_ok ρ ram [] t n a v h = grind_qf
+recall_ok ρ ram (e ∷ l) t n a v h =
+    whole (eqb e.0 a && eqb e.1 n) refl h (recall_ok ρ ram l t.1 n a v)
+  where
+    inner :
+        (recall l n a ≡ some v → bytes ram n a ≡ eval ρ v) → (c : Bool)
+        → ((eqb n 1 || eqb n 2) && leb e.0 a && leb (a + n) (e.0 + e.1) && leb e.1 4) ≡ c
+        → cond c (some (part n (a - e.0) e.2)) (recall l n a) ≡ some v → bytes ram n a ≡ eval ρ v
+    inner later false is h = later h
+    inner later true is h =
+        let in_ : (e.0 ≤ a) × (a + n ≤ e.0 + e.1) × (e.1 ≤ 4) = grind_qf in
+        let v_is : part n (a - e.0) e.2 ≡ v = cc in
+        rw (← v_is) (a_part ρ ram n (a - e.0) e.1 e.0 a e.2 (sizes is) omega omega in_.2 t.0)
+      where
+        sizes :
+            ((eqb n 1 || eqb n 2) && leb e.0 a && leb (a + n) (e.0 + e.1) && leb e.1 4) ≡ true
+            → (n ≡ 1) ⊎ (n ≡ 2)
+        sizes is = grind_qf
+    whole :
+        (c : Bool) → (eqb e.0 a && eqb e.1 n) ≡ c
+        → cond c (some e.2)
+            (cond ((eqb n 1 || eqb n 2) && leb e.0 a && leb (a + n) (e.0 + e.1) && leb e.1 4)
+              (some (part n (a - e.0) e.2))
+              (recall l n a))
+            ≡ some v
+        → (recall l n a ≡ some v → bytes ram n a ≡ eval ρ v) → bytes ram n a ≡ eval ρ v
+    whole false same h later =
+        inner later ((eqb n 1 || eqb n 2) && leb e.0 a && leb (a + n) (e.0 + e.1) && leb e.1 4) refl h
+    whole true same h later =
+        let here : (e.0 ≡ a) × (e.1 ≡ n) = grind_qf in
+        let is : e.2 ≡ v = cc in
+        rw (← here.0, ← here.1, ← is) t.0
+
+as_stored_ok :
+    (ρ : Name → ℕ) (n : ℕ) (v : Val) → (eqb n 1 || eqb n 2 || eqb n 4) ≡ true → eval ρ v < 2 ^ 32
+    → eval ρ v % 256 ^ n ≡ eval ρ (as_stored n v)
+unfolding as_stored eval apply
+as_stored_ok ρ n v h small = go sizes
+  where
+    sizes : (n ≡ 1) ⊎ ((n ≡ 2) ⊎ (n ≡ 4))
+    sizes = grind_qf
+    go : (n ≡ 1) ⊎ ((n ≡ 2) ⊎ (n ≡ 4)) → eval ρ v % 256 ^ n ≡ eval ρ (as_stored n v)
+    go (inl e) = rw e refl
+    go (inr (inl e)) = rw e refl
+    go (inr (inr e)) = rw e omega
+
+-- WHAT IS KNOWN FITS: the registers, memory, the facts, and what the watcher has noted.
+pub record Agrees (ρ : Name → ℕ) (q : Known) (s : State) (notes : ℕ → ℕ) : Type 0 where
+  pub regs : (a : ℕ) → s.reg a ≡ eval ρ (look Name.register q.regs a)
+  pub ram : AllThere ρ s.ram q.mem
+  pub facts : AllHold ρ q.facts
+  pub noted : (j : ℕ) → notes j ≡ eval ρ (look Name.noted q.notes j)
+
+value_ok :
+    (ρ : Name → ℕ) (q : Known) (s : State) → ((a : ℕ) → s.reg a ≡ eval ρ (look Name.register q.regs a))
+    → (a : Arg) → arg s a ≡ eval ρ (value q a)
+unfolding arg get value eval
+value_ok ρ q s h (Arg.num n) = refl
+value_ok ρ q s h (Arg.reg a) = go (eqb a 0)
+  where
+    go :
+        (c : Bool) → cond c 0 (s.reg a) ≡ eval ρ (cond c (Val.num 0) (look Name.register q.regs a))
+    go true = refl
+    go false = h a
+
+put_ok :
+    (ρ : Name → ℕ) (l : List (ℕ × Val)) (s : State)
+    → ((a : ℕ) → s.reg a ≡ eval ρ (look Name.register l a)) → (rd v : ℕ) (w : Val) → v ≡ eval ρ w
+    → (a : ℕ) → put s rd v a ≡ eval ρ (look Name.register ((rd, w) ∷ l) a)
+unfolding put look
+put_ok ρ l s h rd v w e a = go (eqb rd a)
+  where
+    go :
+        (c : Bool) → cond c v (s.reg a) ≡ eval ρ (cond c w (look Name.register l a))
+    go true = e
+    go false = h a
+
+-- What the watcher notes.
+noting_ok :
+    (ρ now : Name → ℕ) (q : Known) (notes : ℕ → ℕ) → ((y : Name) → now y ≡ eval ρ (from_here q y))
+    → ((j : ℕ) → notes j ≡ eval ρ (look Name.noted q.notes j)) → (l : List (ℕ × Val)) (j : ℕ)
+    → update now l notes j ≡ eval ρ (look Name.noted (noting q l) j)
+unfolding update noting look
+noting_ok ρ now q notes here h [] j = h j
+noting_ok ρ now q notes here h (p ∷ l) j = go (eqb p.0 j) (noting_ok ρ now q notes here h l j)
+  where
+    go :
+        (c : Bool) → update now l notes j ≡ eval ρ (look Name.noted (noting q l) j)
+        → cond c (eval now p.1) (update now l notes j)
+            ≡ eval ρ (cond c (subst (from_here q) p.1) (look Name.noted (noting q l) j))
+    go true later = subst_ok ρ now (from_here q) here p.1
+    go false later = later
+
+written_ok :
+    (ρ now : Name → ℕ) (q : Known) → ((y : Name) → now y ≡ eval ρ (from_here q y)) → (v : ℕ) (w : Val)
+    → v ≡ eval ρ w → (l : List Val) → AllHold ρ (written q w l) → AllRight now v l
+unfolding written AllHold Holds equal AllRight passes
+written_ok ρ now q here v w e [] h = tt
+written_ok ρ now q here v w e (u ∷ l) h =
+    (
+      e ∙ same (eval ρ w) (eval ρ (subst (from_here q) u)) h.0 ∙ sym (subst_ok ρ now (from_here q) here u),
+      written_ok ρ now q here v w e l h.1,
+    )
+  where
+    same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+    same a b h = grind_qf
+
+pub never_holds : (ρ : Name → ℕ) → Holds ρ never → ⊥
+unfolding Holds never equal passes eval
+never_holds ρ h = grind_qf
+
+-- WHERE THE CHIP GOES after an instruction that is not a jump, after a jump, and after a branch.
+goes_on : (m : Memory) (rules : Rules) (marks : Marks) (d : Done) (to : ℕ)
+    → Goes d to → straight m rules marks d.code ≡ true → to ≡ on d.pc d.code
+unfolding Goes straight
+goes_on m rules marks d to goes h = grind_qf
+
+goes_there :
+    (d : Done) (to : ℕ) → Goes d to → always_jumps d.code ≡ true → jumps_by_register d.code ≡ false
+    → to ≡ names d.pc d.code
+unfolding Goes
+goes_there d to goes a b = grind_qf
+
+goes_by :
+    (d : Done) (to : ℕ) → Goes d to → always_jumps d.code ≡ false
+    → to ≡ cond d.jumped (names d.pc d.code) (on d.pc d.code)
+unfolding Goes always_jumps
+goes_by d to goes h = grind_qf
+
+-- One of the ways is the one that the chip takes, and what is known there fits.
+unfoldable pub Fits : (Name → ℕ) → ℕ → ℕ → State → (ℕ → ℕ) → ℕ × Known → Type 0
+Fits ρ age to s notes w = (w.0 ≡ to) × (w.1.age ≡ suc age) × Agrees ρ w.1 s notes
+
+unfoldable pub Among : (Name → ℕ) → ℕ → ℕ → State → (ℕ → ℕ) → List (ℕ × Known) → Type 0
+Among ρ age to s notes [] = ⊥
+Among ρ age to s notes (w ∷ l) = Fits ρ age to s notes w ⊎ Among ρ age to s notes l
+
+-- WHAT ELSE FOLLOWS from the claims of an instruction: at a mark for the sensor or the pin it really
+-- reads the one or writes the other;
+pub record Right (rules : Rules) (marks : Marks) (now : Name → ℕ) (d : Done) (s : State) (op : Op)
+    : Type 0 where
+  pub sensor : marks.sensor d.pc ≡ true → Reads op s 4 marks.sensor_at
+  pub pin : marks.pin d.pc ≡ true → (v : ℕ) × Writes op s 4 marks.pin_at v
+  -- it reads from a device only if the rules name it, and only whole words;
+  pub asks : (n a : ℕ) → Reads op s n a → inside n a ≡ false → (n ≡ 4) × Named (rules.reads a)
+  -- so also when it writes, and then it writes what the rules say;
+  pub tells :
+      (n a v : ℕ) → Writes op s n a v → inside n a ≡ false → (n ≡ 4) × Obeys now v (rules.writes a)
+  -- and it does not wait for longer than its mark allows.
+  pub prompt :
+      Waits marks.patience op s d.waited → (accesses d.code ≡ false → d.waited ≡ 0)
+      → d.waited ≤ marks.slow d.pc
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (ρ now : Name → ℕ) (q : Known) (d : Done)
+    (to got : ℕ) (s s' : State) (notes notes' : ℕ → ℕ)
+    (here : (y : Name) → now y ≡ eval ρ (from_here q y)) (fits : Agrees ρ q s notes)
+    (read : ρ (Name.loaded q.age) ≡ got) (goes : Goes d to) (small : (a : ℕ) → s.reg a < 2 ^ 32) where
+  unfoldable pub Works : Outcome → Type 0
+  Works o = AllHold ρ o.claims → Among ρ q.age to s' notes' o.ways
+
+  works_if : (b : Bool) (o : Outcome) → (b ≡ true → Works o) → Works (cond b o refuse)
+  unfolding Works refuse AllHold
+  works_if true o h = h refl
+  works_if false o h = λ claims. absurd (never_holds ρ claims.0)
+
+  works_refuse : Works refuse
+  unfolding Works refuse AllHold
+  works_refuse claims = absurd (never_holds ρ claims.0)
+
+  works_one :
+      (pc : ℕ) (k : Known) → pc ≡ to → k.age ≡ suc q.age → Agrees ρ k s' notes' → Works (one_way pc k)
+  unfolding Works one_way Among Fits
+  works_one pc k e age a claims = inl (e, age, a)
+
+  -- A register gets a new value, and nothing else changes.
+  after_reg :
+      (rd v : ℕ) (w : Val) → v ≡ eval ρ w → ((a : ℕ) → s'.reg a ≡ put s rd v a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → Agrees ρ (set_reg q rd w) s' notes'
+  unfolding set_reg
+  after_reg rd v w e regs ram same = record {
+    regs = λ a. regs a ∙ put_ok ρ q.regs s fits.regs rd v w e a;
+    ram = there_same ρ s.ram s'.ram ram q.mem fits.ram;
+    facts = fits.facts;
+    noted = λ j. same j ∙ fits.noted j;
+  }
+
+  works_compute :
+      (rd : ℕ) (f : Fun) (u v : Arg)
+      → ((a : ℕ) → s'.reg a ≡ put s rd (apply f (arg s u) (arg s v)) a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → Works (outcome m rules marks (Op.compute rd f u v) d.pc d.code q)
+  unfolding outcome set_reg
+  works_compute rd f u v regs ram same =
+      works_if (unmarked m rules marks d.pc && straight m rules marks d.code && not (accesses d.code)) _
+        λ ok.
+          works_one (on d.pc d.code) (set_reg q rd (combine f (value q u) (value q v)))
+            (sym (goes_on m rules marks d to goes (is_straight ok))) refl
+            (after_reg rd (apply f (arg s u) (arg s v)) (combine f (value q u) (value q v)) new regs ram same)
+    where
+      is_straight :
+          (unmarked m rules marks d.pc && straight m rules marks d.code && not (accesses d.code)) ≡ true
+          → straight m rules marks d.code ≡ true
+      is_straight ok = grind_qf
+      new : apply f (arg s u) (arg s v) ≡ eval ρ (combine f (value q u) (value q v))
+      new =
+          rw (combine_ok ρ f (value q u) (value q v), value_ok ρ q s fits.regs u, value_ok ρ q s fits.regs v)
+
+  works_jump :
+      (rd : ℕ) → ((a : ℕ) → s'.reg a ≡ put s rd (on d.pc d.code) a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → Works (outcome m rules marks (Op.jump rd) d.pc d.code q)
+  unfolding outcome eval on set_reg
+  works_jump rd regs ram same =
+      works_if
+        (unmarked m rules marks d.pc && always_jumps d.code && not (jumps_by_register d.code)
+          && not (accesses d.code))
+        _
+        λ ok.
+          let (always, named) = parts ok in
+          works_one (names d.pc d.code) (set_reg q rd (Val.num (on d.pc d.code)))
+            (sym (goes_there d to goes always named)) refl
+            (after_reg rd (on d.pc d.code) (Val.num (on d.pc d.code)) refl regs ram same)
+    where
+      parts :
+          (unmarked m rules marks d.pc && always_jumps d.code && not (jumps_by_register d.code)
+            && not (accesses d.code)) ≡ true
+          → (always_jumps d.code ≡ true) × (jumps_by_register d.code ≡ false)
+      parts ok = grind_qf
+
+  get_ok : (a : ℕ) → get s a ≡ eval ρ (value q (Arg.reg a))
+  unfolding arg
+  get_ok a = value_ok ρ q s fits.regs (Arg.reg a)
+
+  -- The address of a load, a store or a jump.
+  address_ok :
+      (base offset : ℕ)
+      → address s base offset ≡ eval ρ (combine Fun.add (value q (Arg.reg base)) (Val.num offset))
+  unfolding address apply arg eval
+  address_ok base offset =
+      rw (combine_ok ρ Fun.add (value q (Arg.reg base)) (Val.num offset),
+          ← value_ok ρ q s fits.regs (Arg.reg base))
+
+  works_jump_to :
+      (rd base offset : ℕ) → ((a : ℕ) → s'.reg a ≡ put s rd (on d.pc d.code) a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → to ≡ address s base offset / 2 * 2
+      → Works (outcome m rules marks (Op.jump_to rd base offset) d.pc d.code q)
+  unfolding outcome eval jump_by one_way set_reg
+  works_jump_to rd base offset regs ram same leads =
+      works_if (unmarked m rules marks d.pc && not (accesses d.code)) _
+        λ ok.
+          go (combine Fun.add (value q (Arg.reg base)) (Val.num offset)) (address_ok base offset)
+    where
+      go :
+          (v : Val) → address s base offset ≡ eval ρ v
+          → Works (jump_by m rules marks v (on d.pc d.code) q rd)
+      go (Val.num a) e =
+          works_one (a / 2 * 2) (set_reg q rd (Val.num (on d.pc d.code)))
+            (rw (leads, e)) refl
+            (after_reg rd (on d.pc d.code) (Val.num (on d.pc d.code)) refl regs ram same)
+      go _ e = works_refuse
+
+  -- Only the time since the last stop changes, or a fact comes with it.
+  after_nothing :
+      ((a : ℕ) → s'.reg a ≡ s.reg a) → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → Agrees ρ (older q) s' notes'
+  unfolding older
+  after_nothing regs ram same = record {
+    regs = λ a. regs a ∙ fits.regs a;
+    ram = there_same ρ s.ram s'.ram ram q.mem fits.ram;
+    facts = fits.facts;
+    noted = λ j. same j ∙ fits.noted j;
+  }
+
+  after_fact :
+      (f : Fact) → Holds ρ f → Agrees ρ (older q) s' notes'
+      → Agrees ρ (with_fact m rules marks q f) s' notes'
+  unfolding older with_fact AllHold
+  after_fact f h a = record {
+    regs = a.regs; ram = a.ram; facts = (h, fits.facts); noted = a.noted;
+  }
+
+  takes_true : (t : Test) (if_ : Bool) (a b : ℕ) → takes t if_ a b ≡ true → passes t a b ≡ if_
+  unfolding takes
+  takes_true t if_ a b h = grind_qf
+
+  takes_false : (t : Test) (if_ : Bool) (a b : ℕ) → takes t if_ a b ≡ false → passes t a b ≡ not if_
+  unfolding takes
+  takes_false t if_ a b h = grind_qf
+
+  decides :
+      (t : Test) (if_ : Bool) (a b : ℕ) (c : Bool) → passes t a b ≡ c → takes t if_ a b ≡ agree if_ c
+  unfolding takes agree
+  decides t if_ a b c h = rw h
+
+  works_branch :
+      (t : Test) (if_ : Bool) (u v : ℕ) → ((a : ℕ) → s'.reg a ≡ s.reg a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a) → ((j : ℕ) → notes' j ≡ notes j)
+      → d.jumped ≡ takes t if_ (get s u) (get s v)
+      → Works (outcome m rules marks (Op.branch t if_ u v) d.pc d.code q)
+  unfolding outcome branch_on Works Among Fits Holds with_fact older
+  works_branch t if_ u v regs ram same jumps =
+      works_if (unmarked m rules marks d.pc && not (always_jumps d.code) && not (accesses d.code)) _
+        λ ok.
+          go (decided q.facts t (value q (Arg.reg u)) (value q (Arg.reg v)))
+            (λ b. decided_ok ρ q.facts fits.facts t (value q (Arg.reg u)) (value q (Arg.reg v)) b)
+            (goes_by d to goes (may ok))
+    where
+      may :
+          (unmarked m rules marks d.pc && not (always_jumps d.code) && not (accesses d.code)) ≡ true
+          → always_jumps d.code ≡ false
+      may ok = grind_qf
+      go :
+          (o : Option Bool)
+          → ((b : Bool) → o ≡ some b
+              → passes t (eval ρ (value q (Arg.reg u))) (eval ρ (value q (Arg.reg v))) ≡ b)
+          → to ≡ cond d.jumped (names d.pc d.code) (on d.pc d.code)
+          → Works
+              (branch_on m rules marks o (on d.pc d.code) (names d.pc d.code) q t if_
+                (value q (Arg.reg u)) (value q (Arg.reg v)))
+      go none known where_ = λ claims. which d.jumped refl
+        where
+          which :
+              (j : Bool) → d.jumped ≡ j
+              → Among ρ q.age to s' notes'
+                  ((
+                    names d.pc d.code,
+                    with_fact m rules marks q
+                      (record {
+                        test = t; left = value q (Arg.reg u); right = value q (Arg.reg v); is = if_;
+                      }),
+                  ) ∷ (
+                    on d.pc d.code,
+                    with_fact m rules marks q
+                      (record {
+                        test = t; left = value q (Arg.reg u); right = value q (Arg.reg v); is = not if_;
+                      }),
+                  ) ∷ [])
+          which true j =
+              inl (sym (rw j at where_), refl,
+                after_fact _
+                  (rw (← get_ok u, ← get_ok v) (takes_true t if_ (get s u) (get s v) (sym jumps ∙ j)))
+                  (after_nothing regs ram same))
+          which false j =
+              inr (inl (sym (rw j at where_), refl,
+                after_fact _
+                  (rw (← get_ok u, ← get_ok v) (takes_false t if_ (get s u) (get s v) (sym jumps ∙ j)))
+                  (after_nothing regs ram same)))
+      go (some b) known where_ =
+          works_one (cond (agree if_ b) (names d.pc d.code) (on d.pc d.code)) (older q)
+            (rw (where_, jumps, decides t if_ (get s u) (get s v) b (rw (get_ok u, get_ok v) (known b refl)))) refl
+            (after_nothing regs ram same)
+
+  in_part_ok :
+      (n : ℕ) (v : Val) (a l : ℕ) → AllHold ρ (in_part n v a l)
+      → (a ≤ eval ρ v) × (eval ρ v + n ≤ a + l)
+  unfolding in_part AllHold Holds passes eval
+  in_part_ok n v a l h = grind_qf
+
+  part_inside :
+      (n v a l : ℕ) → a ≤ v → v + n ≤ a + l → inside l a ≡ true → inside n v ≡ true
+  unfolding inside
+  part_inside n v a l low high h = grind_qf
+
+  first_true : {a b : Bool} → (a && b) ≡ true → a ≡ true
+  first_true h = grind_qf
+
+  -- The same for an address that is not known: the claims say that it is in a part of the memory.
+  somewhere_inside :
+      (n : ℕ) (v : Val)
+      → (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0) ≡ true
+      → AllHold ρ (in_part n v (marks.region d.pc).0 (marks.region d.pc).1) → inside n (eval ρ v) ≡ true
+  somewhere_inside n v ok claims =
+      let (low, high) = in_part_ok n v (marks.region d.pc).0 (marks.region d.pc).1 claims in
+      part_inside n (eval ρ v) (marks.region d.pc).0 (marks.region d.pc).1 low high (second ok)
+    where
+      second :
+          {a : Bool} → (a && inside (marks.region d.pc).1 (marks.region d.pc).0) ≡ true
+          → inside (marks.region d.pc).1 (marks.region d.pc).0 ≡ true
+      second h = grind_qf
+
+  mod _ (rd n : ℕ) (as_ : Fun) (base offset : ℕ)
+      (regs : (a : ℕ) → s'.reg a ≡ put s rd (apply as_ got 0) a)
+      (ram : (a : ℕ) → s'.ram a ≡ s.ram a)
+      (new_notes : (j : ℕ) → notes' j ≡ notes_after rules (Op.load rd n as_ base offset) s now notes j)
+      (does : inside n (address s base offset) ≡ true → got ≡ bytes s.ram n (address s base offset))
+      (next : on d.pc d.code ≡ to) where
+    read_inside : inside n (address s base offset) ≡ true → (j : ℕ) → notes' j ≡ notes j
+    unfolding notes_after
+    read_inside h j = new_notes j ∙ rw h
+
+    read_outside :
+        (l : List (ℕ × Val)) → inside n (address s base offset) ≡ false
+        → rules.reads (address s base offset) ≡ some l → (j : ℕ) → notes' j ≡ update now l notes j
+    unfolding notes_after
+    read_outside l h e j = new_notes j ∙ rw (h, e)
+
+    loaded_value : (w : Val) → got ≡ eval ρ w → apply as_ got 0 ≡ eval ρ (combine as_ w (Val.num 0))
+    unfolding eval
+    loaded_value w e = rw (combine_ok ρ as_ w (Val.num 0), e)
+
+    remembered_ok :
+        (a : ℕ) → got ≡ bytes s.ram n a → got ≡ eval ρ (remembered q n a)
+    unfolding remembered eval
+    remembered_ok a e = go (recall q.mem n a) refl
+      where
+        go :
+            (o : Option Val) → recall q.mem n a ≡ o
+            → got ≡ eval ρ (elim o [ none ↦ Val.the (Name.loaded q.age) | some v ↦ v ])
+        go none h = sym read
+        go (some v) h = e ∙ recall_ok ρ s.ram q.mem fits.ram n a v h
+
+    load_memory :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ true
+        → Works (load_from m rules marks (Place.memory a) d.pc (on d.pc d.code) q rd n as_)
+    unfolding load_from set_reg
+    load_memory a e h =
+        works_if (unmarked m rules marks d.pc) _
+          λ ok.
+            works_one (on d.pc d.code) (set_reg q rd (combine as_ (remembered q n a) (Val.num 0))) next refl
+              (after_reg rd (apply as_ got 0) (combine as_ (remembered q n a) (Val.num 0))
+                (loaded_value (remembered q n a) (remembered_ok a (rw e at (does (rw e h)))))
+                regs ram (read_inside (rw e h)))
+
+    from_device : got ≡ eval ρ (Val.the (Name.loaded q.age))
+    unfolding eval
+    from_device = sym read
+
+    after_read :
+        (l : List (ℕ × Val)) → ((j : ℕ) → notes' j ≡ update now l notes j) → (w : Val) → got ≡ eval ρ w
+        → Agrees ρ (record (set_reg q rd (combine as_ w (Val.num 0))) { notes = noting q l }) s' notes'
+    unfolding set_reg
+    after_read l new w e = record {
+      regs = λ a. regs a ∙ put_ok ρ q.regs s fits.regs rd (apply as_ got 0) (combine as_ w (Val.num 0))
+          (loaded_value w e) a;
+      ram = there_same ρ s.ram s'.ram ram q.mem fits.ram;
+      facts = fits.facts;
+      noted = λ j. new j ∙ noting_ok ρ now q notes here fits.noted l j;
+    }
+
+    load_device :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ false
+        → Works (load_from m rules marks (Place.device a) d.pc (on d.pc d.code) q rd n as_)
+    unfolding load_from set_reg
+    load_device a e h =
+        works_if
+          (eqb n 4 && not (marks.pin d.pc) && (not (marks.sensor d.pc) || eqb a marks.sensor_at)
+            && leb (marks.patience a) (marks.slow d.pc))
+          _
+          λ ok. go (rules.reads a) refl
+      where
+        go :
+            (o : Option (List (ℕ × Val))) → rules.reads a ≡ o
+            → Works
+                (elim o [
+                  | none ↦ refuse
+                  | some l ↦
+                      one_way (on d.pc d.code)
+                        (record (set_reg q rd (combine as_ (Val.the (Name.loaded q.age)) (Val.num 0))) {
+                          notes = noting q l;
+                        })
+                ])
+        go none f = works_refuse
+        go (some l) f =
+            works_one (on d.pc d.code) _ next refl
+              (after_read l (read_outside l (rw e h) (rw e f)) (Val.the (Name.loaded q.age)) from_device)
+
+    load_somewhere :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Works (load_from m rules marks (Place.somewhere v) d.pc (on d.pc d.code) q rd n as_)
+    unfolding load_from Works Among Fits set_reg
+    load_somewhere v e =
+        works_if (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0) _
+          λ ok claims.
+            inl (next, refl,
+              after_reg rd (apply as_ got 0) (combine as_ (Val.the (Name.loaded q.age)) (Val.num 0))
+                (loaded_value (Val.the (Name.loaded q.age)) from_device)
+                regs ram (read_inside (rw e (somewhere_inside n v ok claims))))
+
+    works_load_at :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Works (load_from m rules marks (place n v) d.pc (on d.pc d.code) q rd n as_)
+    unfolding place eval
+    works_load_at (Val.num a) e = go (inside n a) refl
+      where
+        go :
+            (c : Bool) → inside n a ≡ c
+            → Works
+                (load_from m rules marks (cond c (Place.memory a) (Place.device a)) d.pc (on d.pc d.code)
+                  q rd n as_)
+        go true h = load_memory a e h
+        go false h = load_device a e h
+    works_load_at v e = load_somewhere v e
+
+  works_load :
+      (rd n : ℕ) (as_ : Fun) (base offset : ℕ)
+      → ((a : ℕ) → s'.reg a ≡ put s rd (apply as_ got 0) a)
+      → ((a : ℕ) → s'.ram a ≡ s.ram a)
+      → ((j : ℕ) → notes' j ≡ notes_after rules (Op.load rd n as_ base offset) s now notes j)
+      → (inside n (address s base offset) ≡ true → got ≡ bytes s.ram n (address s base offset))
+      → Works (outcome m rules marks (Op.load rd n as_ base offset) d.pc d.code q)
+  unfolding outcome
+  works_load rd n as_ base offset regs ram new_notes does =
+      works_if (straight m rules marks d.code) _
+        λ ok.
+          works_load_at rd n as_ base offset regs ram new_notes does (sym (goes_on m rules marks d to goes ok))
+            (combine Fun.add (value q (Arg.reg base)) (Val.num offset))
+            (address_ok base offset)
+
+  mod _ (n base offset from_ : ℕ)
+      (regs : (a : ℕ) → s'.reg a ≡ s.reg a)
+      (ram : (a : ℕ) → s'.ram a ≡ stored s.ram n (address s base offset) (get s from_) a)
+      (new_notes : (j : ℕ) → notes' j ≡ notes_after rules (Op.store n base offset from_) s now notes j)
+      (next : on d.pc d.code ≡ to) where
+    write_inside : inside n (address s base offset) ≡ true → (j : ℕ) → notes' j ≡ notes j
+    unfolding notes_after
+    write_inside h j = new_notes j ∙ rw h
+
+    write_outside :
+        (rule : List Val × List (ℕ × Val)) → inside n (address s base offset) ≡ false
+        → rules.writes (address s base offset) ≡ some rule
+        → (j : ℕ) → notes' j ≡ update now rule.1 notes j
+    unfolding notes_after
+    write_outside rule h e j = new_notes j ∙ rw (h, e)
+
+    small_value : (a : ℕ) → get s a < 2 ^ 32
+    unfolding get
+    small_value a = go (eqb a 0)
+      where
+        go : (c : Bool) → cond c 0 (s.reg a) < 2 ^ 32
+        go true = omega
+        go false = small a
+
+    store_memory :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ true
+        → Works
+            (store_to m rules marks (Place.memory a) d.pc (on d.pc d.code) q n (value q (Arg.reg from_)))
+    unfolding store_to older AllThere
+    store_memory a e h =
+        works_if (unmarked m rules marks d.pc && (eqb n 1 || eqb n 2 || eqb n 4)) _
+          λ ok.
+            works_one (on d.pc d.code) _ next refl
+              (record {
+                regs = λ b. regs b ∙ fits.regs b;
+                ram = there_same ρ (stored s.ram n a (get s from_)) s'.ram (rw e at ram)
+                    ((a, n, as_stored n (value q (Arg.reg from_))) ∷ forget q.mem n a)
+                    (bytes_stored s.ram n a (get s from_) (size ok) ∙ kept (size ok),
+                      forget_ok ρ s.ram n a (get s from_) n a omega omega q.mem fits.ram);
+                facts = fits.facts;
+                noted = λ j. write_inside (rw e h) j ∙ fits.noted j;
+              })
+      where
+        size :
+            (unmarked m rules marks d.pc && (eqb n 1 || eqb n 2 || eqb n 4)) ≡ true
+            → (eqb n 1 || eqb n 2 || eqb n 4) ≡ true
+        size ok = grind_qf
+        kept :
+            (eqb n 1 || eqb n 2 || eqb n 4) ≡ true
+            → get s from_ % 256 ^ n ≡ eval ρ (as_stored n (value q (Arg.reg from_)))
+        kept ok =
+            rw (get_ok from_)
+              (as_stored_ok ρ n (value q (Arg.reg from_)) ok (rw (get_ok from_) at (small_value from_)))
+
+    store_device :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ false
+        → Works
+            (store_to m rules marks (Place.device a) d.pc (on d.pc d.code) q n (value q (Arg.reg from_)))
+    unfolding store_to older Works Among Fits
+    store_device a e h =
+        works_if
+          (eqb n 4 && not (marks.sensor d.pc) && (not (marks.pin d.pc) || eqb a marks.pin_at)
+            && leb (marks.patience a) (marks.slow d.pc))
+          _
+          λ ok. go (rules.writes a) refl
+      where
+        go :
+            (o : Option (List Val × List (ℕ × Val))) → rules.writes a ≡ o
+            → Works
+                (elim o [
+                  | none ↦ refuse
+                  | some rule ↦
+                      record {
+                        claims = written q (value q (Arg.reg from_)) rule.0;
+                        ways =
+                            (on d.pc d.code,
+                              record (older q) { mem = forget q.mem n a; notes = noting q rule.1 }) ∷ [];
+                      }
+                ])
+        go none f = works_refuse
+        go (some rule) f = λ claims.
+            inl (next, refl,
+              record {
+                regs = λ b. regs b ∙ fits.regs b;
+                ram = there_same ρ (stored s.ram n a (get s from_)) s'.ram (rw e at ram) _
+                    (forget_ok ρ s.ram n a (get s from_) n a omega omega q.mem fits.ram);
+                facts = fits.facts;
+                noted = λ j.
+                    write_outside rule (rw e h) (rw e f) j
+                      ∙ noting_ok ρ now q notes here fits.noted rule.1 j;
+              })
+
+    store_somewhere :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Works
+            (store_to m rules marks (Place.somewhere v) d.pc (on d.pc d.code) q n (value q (Arg.reg from_)))
+    unfolding store_to older Works Among Fits
+    store_somewhere v e =
+        works_if
+          (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0
+            && leb n (marks.region d.pc).1)
+          _
+          λ ok claims.
+            let (low, high) = in_part_ok n v (marks.region d.pc).0 (marks.region d.pc).1 claims in
+            let there : inside n (address s base offset) ≡ true =
+                  rw e
+                    (part_inside n (eval ρ v) (marks.region d.pc).0 (marks.region d.pc).1 low high
+                      (in_ram ok)) in
+            inl (next, refl,
+              record {
+                regs = λ b. regs b ∙ fits.regs b;
+                ram = there_same ρ (stored s.ram n (eval ρ v) (get s from_)) s'.ram (rw e at ram) _
+                    (forget_ok ρ s.ram n (eval ρ v) (get s from_) (marks.region d.pc).1
+                      (marks.region d.pc).0 low high q.mem fits.ram);
+                facts = fits.facts;
+                noted = λ j. write_inside there j ∙ fits.noted j;
+              })
+      where
+        in_ram :
+            (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0
+              && leb n (marks.region d.pc).1) ≡ true
+            → inside (marks.region d.pc).1 (marks.region d.pc).0 ≡ true
+        in_ram ok = grind_qf
+
+    works_store_at :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Works
+            (store_to m rules marks (place n v) d.pc (on d.pc d.code) q n (value q (Arg.reg from_)))
+    unfolding place eval store_to
+    works_store_at (Val.num a) e = go (inside n a) refl
+      where
+        go :
+            (c : Bool) → inside n a ≡ c
+            → Works
+                (store_to m rules marks (cond c (Place.memory a) (Place.device a)) d.pc (on d.pc d.code)
+                  q n (value q (Arg.reg from_)))
+        go true h = store_memory a e h
+        go false h = store_device a e h
+    works_store_at v e = store_somewhere v e
+
+  works_store :
+      (n base offset from_ : ℕ)
+      → ((a : ℕ) → s'.reg a ≡ s.reg a)
+      → ((a : ℕ) → s'.ram a ≡ stored s.ram n (address s base offset) (get s from_) a)
+      → ((j : ℕ) → notes' j ≡ notes_after rules (Op.store n base offset from_) s now notes j)
+      → Works (outcome m rules marks (Op.store n base offset from_) d.pc d.code q)
+  unfolding outcome
+  works_store n base offset from_ regs ram new_notes =
+      works_if (straight m rules marks d.code) _
+        λ ok.
+          works_store_at n base offset from_ regs ram new_notes (sym (goes_on m rules marks d to goes ok))
+            (combine Fun.add (value q (Arg.reg base)) (Val.num offset))
+            (address_ok base offset)
+
+  -- ONE INSTRUCTION, whichever it is.
+  pub works :
+      (op : Op)
+      → ((a : ℕ) → s'.reg a ≡ regs_after op (on d.pc d.code) s got a)
+      → ((a : ℕ) → s'.ram a ≡ ram_after op s a)
+      → Does op d to s got
+      → ((j : ℕ) → notes' j ≡ notes_after rules op s now notes j)
+      → Works (outcome m rules marks op d.pc d.code q)
+  unfolding regs_after ram_after Does notes_after outcome
+  works (Op.compute rd f u v) regs ram does noted = works_compute rd f u v regs ram noted
+  works (Op.load rd n as_ base offset) regs ram does noted = works_load rd n as_ base offset regs ram noted does
+  works (Op.store n base offset from_) regs ram does noted = works_store n base offset from_ regs ram noted
+  works (Op.branch t if_ u v) regs ram does noted = works_branch t if_ u v regs ram noted does
+  works (Op.jump rd) regs ram does noted = works_jump rd regs ram noted
+  works (Op.jump_to rd base offset) regs ram does noted = works_jump_to rd base offset regs ram noted does
+  works Op.unknown regs ram does noted = works_refuse
+
+  abbrev Good : Op → Type 0
+  Good op = Right rules marks now d s op
+
+  unfoldable Tells : Op → Outcome → Type 0
+  Tells op o = AllHold ρ o.claims → Good op
+
+  tells_if : (op : Op) (b : Bool) (o : Outcome) → (b ≡ true → Tells op o) → Tells op (cond b o refuse)
+  unfolding Tells refuse AllHold
+  tells_if op true o h = h refl
+  tells_if op false o h = λ claims. absurd (never_holds ρ claims.0)
+
+  tells_refuse : (op : Op) → Tells op refuse
+  unfolding Tells refuse AllHold
+  tells_refuse op claims = absurd (never_holds ρ claims.0)
+
+  no_sensor : unmarked m rules marks d.pc ≡ true → marks.sensor d.pc ≡ true → ⊥
+  unfolding unmarked
+  no_sensor u h = grind_qf
+
+  no_pin : unmarked m rules marks d.pc ≡ true → marks.pin d.pc ≡ true → ⊥
+  unfolding unmarked
+  no_pin u h = grind_qf
+
+  clash : {b : Bool} → b ≡ true → b ≡ false → ⊥
+  clash x y = grind_qf
+
+  -- An instruction that is no load and no store.
+  right_quiet :
+      (op : Op) → unmarked m rules marks d.pc ≡ true → accesses d.code ≡ false
+      → ((n a : ℕ) → Reads op s n a → ⊥) → ((n a v : ℕ) → Writes op s n a v → ⊥) → Good op
+  right_quiet op u quiet no_read no_write = record {
+    sensor = λ h. absurd (no_sensor u h);
+    pin = λ h. absurd (no_pin u h);
+    asks = λ n a w. absurd (no_read n a w);
+    tells = λ n a v w. absurd (no_write n a v w);
+    prompt = λ w still. omega (still quiet);
+  }
+
+  mod _ (rd n : ℕ) (as_ : Fun) (base offset : ℕ) where
+    right_load_inside :
+        unmarked m rules marks d.pc ≡ true → inside n (address s base offset) ≡ true
+        → Good (Op.load rd n as_ base offset)
+    unfolding Waits Writes Reads
+    right_load_inside u h = record {
+      sensor = λ k. absurd (no_sensor u k);
+      pin = λ k. absurd (no_pin u k);
+      asks = λ k a w out. absurd (clash (rw (w.0, w.1) at h) out);
+      tells = λ k a v w. absurd w;
+      prompt = λ w still. omega (rw h at w);
+    }
+
+    right_load_outside :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ false
+        → (eqb n 4 && not (marks.pin d.pc) && (not (marks.sensor d.pc) || eqb a marks.sensor_at)
+            && leb (marks.patience a) (marks.slow d.pc)) ≡ true
+        → (l : List (ℕ × Val)) → rules.reads a ≡ some l
+        → Good (Op.load rd n as_ base offset)
+    unfolding Waits Writes Reads Named
+    right_load_outside a e h ok l f = record {
+      sensor = λ k. rw e grind_qf;
+      pin = λ k. absurd grind_qf;
+      asks = λ k b w out. let four : n ≡ 4 = grind_qf in (sym w.0 ∙ four, rw (← w.1, e, f) tt);
+      tells = λ k b v w. absurd w;
+      prompt = λ w still. let short : leb (marks.patience a) (marks.slow d.pc) ≡ true = grind_qf in
+          let w' : d.waited ≤ marks.patience a = rw (e, h) at w in grind_qf (short, w');
+    }
+
+    tells_load_at :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Tells (Op.load rd n as_ base offset)
+            (load_from m rules marks (place n v) d.pc (on d.pc d.code) q rd n as_)
+    unfolding place eval load_from Tells
+    tells_load_at (Val.num a) e = go (inside n a) refl
+      where
+        go :
+            (c : Bool) → inside n a ≡ c
+            → Tells (Op.load rd n as_ base offset)
+                (load_from m rules marks (cond c (Place.memory a) (Place.device a)) d.pc (on d.pc d.code)
+                  q rd n as_)
+        go true h =
+            tells_if (Op.load rd n as_ base offset) (unmarked m rules marks d.pc) _
+              λ ok claims. right_load_inside ok (rw e h)
+        go false h =
+            tells_if (Op.load rd n as_ base offset)
+              (eqb n 4 && not (marks.pin d.pc) && (not (marks.sensor d.pc) || eqb a marks.sensor_at)
+                && leb (marks.patience a) (marks.slow d.pc))
+              _
+              λ ok. ruled ok (rules.reads a) refl
+          where
+            ruled :
+                (eqb n 4 && not (marks.pin d.pc) && (not (marks.sensor d.pc) || eqb a marks.sensor_at)
+                  && leb (marks.patience a) (marks.slow d.pc)) ≡ true
+                → (o : Option (List (ℕ × Val))) → rules.reads a ≡ o
+                → Tells (Op.load rd n as_ base offset)
+                    (elim o [
+                      | none ↦ refuse
+                      | some l ↦
+                          one_way (on d.pc d.code)
+                            (record (set_reg q rd (combine as_ (Val.the (Name.loaded q.age)) (Val.num 0))) {
+                              notes = noting q l;
+                            })
+                    ])
+            ruled ok none f = tells_refuse (Op.load rd n as_ base offset)
+            ruled ok (some l) f = λ claims. right_load_outside a e h ok l f
+    tells_load_at v e =
+        tells_if (Op.load rd n as_ base offset)
+          (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0) _
+          λ ok claims. right_load_inside (first_true ok) (rw e (somewhere_inside n v ok claims))
+
+  mod _ (n base offset from_ : ℕ) where
+    right_store_inside :
+        unmarked m rules marks d.pc ≡ true → inside n (address s base offset) ≡ true
+        → Good (Op.store n base offset from_)
+    unfolding Waits Writes Reads
+    right_store_inside u h = record {
+      sensor = λ k. absurd (no_sensor u k);
+      pin = λ k. absurd (no_pin u k);
+      asks = λ k a w. absurd w;
+      tells = λ k a v w out. absurd (clash (rw (w.0, w.1) at h) out);
+      prompt = λ w still. omega (rw h at w);
+    }
+
+    right_store_outside :
+        (a : ℕ) → address s base offset ≡ a → inside n a ≡ false
+        → (eqb n 4 && not (marks.sensor d.pc) && (not (marks.pin d.pc) || eqb a marks.pin_at)
+            && leb (marks.patience a) (marks.slow d.pc)) ≡ true
+        → (rule : List Val × List (ℕ × Val)) → rules.writes a ≡ some rule
+        → AllRight now (get s from_) rule.0
+        → Good (Op.store n base offset from_)
+    unfolding Waits Writes Reads Obeys
+    right_store_outside a e h ok rule f told = record {
+      sensor = λ k. absurd grind_qf;
+      pin = λ k. (get s from_, rw e grind_qf);
+      asks = λ k b w. absurd w;
+      tells = λ k b v w out. let four : n ≡ 4 = grind_qf in
+          (sym w.0 ∙ four, rw (← w.1, e, f, ← w.2) told);
+      prompt = λ w still. let short : leb (marks.patience a) (marks.slow d.pc) ≡ true = grind_qf in
+          let w' : d.waited ≤ marks.patience a = rw (e, h) at w in grind_qf (short, w');
+    }
+
+    tells_store_at :
+        (v : Val) → address s base offset ≡ eval ρ v
+        → Tells (Op.store n base offset from_)
+            (store_to m rules marks (place n v) d.pc (on d.pc d.code) q n (value q (Arg.reg from_)))
+    unfolding place eval store_to Tells
+    tells_store_at (Val.num a) e = go (inside n a) refl
+      where
+        go :
+            (c : Bool) → inside n a ≡ c
+            → Tells (Op.store n base offset from_)
+                (store_to m rules marks (cond c (Place.memory a) (Place.device a)) d.pc (on d.pc d.code)
+                  q n (value q (Arg.reg from_)))
+        go true h =
+            tells_if (Op.store n base offset from_)
+              (unmarked m rules marks d.pc && (eqb n 1 || eqb n 2 || eqb n 4)) _
+              λ ok claims. right_store_inside (plain ok) (rw e h)
+          where
+            plain :
+                (unmarked m rules marks d.pc && (eqb n 1 || eqb n 2 || eqb n 4)) ≡ true
+                → unmarked m rules marks d.pc ≡ true
+            plain ok = grind_qf
+        go false h =
+            tells_if (Op.store n base offset from_)
+              (eqb n 4 && not (marks.sensor d.pc) && (not (marks.pin d.pc) || eqb a marks.pin_at)
+                && leb (marks.patience a) (marks.slow d.pc))
+              _
+              λ ok. ruled ok (rules.writes a) refl
+          where
+            ruled :
+                (eqb n 4 && not (marks.sensor d.pc) && (not (marks.pin d.pc) || eqb a marks.pin_at)
+                  && leb (marks.patience a) (marks.slow d.pc)) ≡ true
+                → (o : Option (List Val × List (ℕ × Val))) → rules.writes a ≡ o
+                → Tells (Op.store n base offset from_)
+                    (elim o [
+                      | none ↦ refuse
+                      | some rule ↦
+                          record {
+                            claims = written q (value q (Arg.reg from_)) rule.0;
+                            ways =
+                                (on d.pc d.code,
+                                  record (older q) { mem = forget q.mem n a; notes = noting q rule.1 })
+                                ∷ [];
+                          }
+                    ])
+            ruled ok none f = tells_refuse (Op.store n base offset from_)
+            ruled ok (some rule) f = λ claims.
+                right_store_outside a e h ok rule f
+                  (written_ok ρ now q here (get s from_) (value q (Arg.reg from_)) (get_ok from_) rule.0
+                    claims)
+    tells_store_at v e =
+        tells_if (Op.store n base offset from_)
+          (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0
+            && leb n (marks.region d.pc).1)
+          _
+          λ ok claims.
+            let (low, high) = in_part_ok n v (marks.region d.pc).0 (marks.region d.pc).1 claims in
+            right_store_inside (parts ok).0
+              (rw e
+                (part_inside n (eval ρ v) (marks.region d.pc).0 (marks.region d.pc).1 low high
+                  (parts ok).1))
+      where
+        parts :
+            (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0
+              && leb n (marks.region d.pc).1) ≡ true
+            → (unmarked m rules marks d.pc ≡ true)
+              × (inside (marks.region d.pc).1 (marks.region d.pc).0 ≡ true)
+        parts ok = grind_qf
+
+  -- WHAT DOES NOT CHANGE: the bytes outside of the parts of memory that the instruction stays in.
+  apart_ok :
+      (parts : List (ℕ × ℕ)) (n a b : ℕ) → in_one parts n a ≡ true → away parts 1 b ≡ true
+      → (b < a) ⊎ (a + n ≤ b)
+  unfolding in_one away
+  apart_ok [] n a b h free = absurd grind_qf
+  apart_ok (p ∷ l) n a b h free =
+      go (leb p.0 a && leb (a + n) (p.0 + p.1)) refl h λ h'. apart_ok l n a b h' (rest free)
+    where
+      rest : ((leb (p.0 + p.1) b || leb (b + 1) p.0) && away l 1 b) ≡ true → away l 1 b ≡ true
+      rest free = grind_qf
+      go :
+          (c : Bool) → (leb p.0 a && leb (a + n) (p.0 + p.1)) ≡ c → (c || in_one l n a) ≡ true
+          → (in_one l n a ≡ true → (b < a) ⊎ (a + n ≤ b)) → (b < a) ⊎ (a + n ≤ b)
+      go true e h later = grind_qf
+      go false e h later = later h
+
+  device_apart :
+      (n a b : ℕ) → away all_of_memory n a ≡ true → inside 1 b ≡ true → (b < a) ⊎ (a + n ≤ b)
+  unfolding away all_of_memory inside
+  device_apart n a b h i = grind_qf
+
+  free_parts : (parts : List (ℕ × ℕ)) (b : ℕ) → spared parts 1 b ≡ true
+      → (inside 1 b ≡ true) × (away parts 1 b ≡ true)
+  unfolding spared
+  free_parts parts b h = grind_qf
+
+  store_stays :
+      (parts : List (ℕ × ℕ)) (n a next : ℕ) (v w : Val) → a ≡ eval ρ v
+      → AllHold ρ (store_to m rules marks (place n v) d.pc next q n w).claims
+      → goes_in parts (marks.region d.pc) n (place n v) ≡ true → (b : ℕ) → spared parts 1 b ≡ true
+      → (b < a) ⊎ (a + n ≤ b)
+  unfolding place eval goes_in store_to refuse AllHold
+  store_stays parts n a next (Val.num c) w e claims ok b free = go (inside n c) ok
+    where
+      go :
+          (t : Bool)
+          → goes_in parts (marks.region d.pc) n (cond t (Place.memory c) (Place.device c)) ≡ true
+          → (b < a) ⊎ (a + n ≤ b)
+      go true ok = rw e (apart_ok parts n c b ok (free_parts parts b free).1)
+      go false ok = rw e (device_apart n c b ok (free_parts parts b free).0)
+  store_stays parts n a next v w e claims ok b free =
+      go (unmarked m rules marks d.pc && inside (marks.region d.pc).1 (marks.region d.pc).0
+          && leb n (marks.region d.pc).1) claims
+    where
+      go :
+          (t : Bool)
+          → AllHold ρ
+              (cond t
+                (record {
+                  claims = in_part n v (marks.region d.pc).0 (marks.region d.pc).1;
+                  ways =
+                      (next, record (older q) {
+                        mem = forget q.mem (marks.region d.pc).1 (marks.region d.pc).0;
+                      }) ∷ [];
+                })
+                refuse).claims
+          → (b < a) ⊎ (a + n ≤ b)
+      go false claims = absurd (never_holds ρ claims.0)
+      go true claims =
+          let (low, high) = in_part_ok n v (marks.region d.pc).0 (marks.region d.pc).1 claims in
+          rw e
+            (which low high
+              (apart_ok parts (marks.region d.pc).1 (marks.region d.pc).0 b ok (free_parts parts b free).1))
+        where
+          which :
+              (marks.region d.pc).0 ≤ eval ρ v → eval ρ v + n ≤ (marks.region d.pc).0 + (marks.region d.pc).1
+              → (b < (marks.region d.pc).0) ⊎ ((marks.region d.pc).0 + (marks.region d.pc).1 ≤ b)
+              → (b < eval ρ v) ⊎ (eval ρ v + n ≤ b)
+          which low high (inl l) = inl omega
+          which low high (inr l) = inr omega
+
+  pub stays :
+      (parts : List (ℕ × ℕ)) (op : Op) → AllHold ρ (outcome m rules marks op d.pc d.code q).claims
+      → stays_in parts (marks.region d.pc) op q ≡ true → (b : ℕ) → spared parts 1 b ≡ true
+      → ram_after op s b ≡ s.ram b
+  unfolding outcome stays_in ram_after refuse AllHold
+  stays parts (Op.store n base offset from_) claims ok b free =
+      stored_apart s.ram n (address s base offset) (get s from_) b
+        (go (straight m rules marks d.code) claims)
+    where
+      go :
+          (t : Bool)
+          → AllHold ρ
+              (cond t
+                (store_to m rules marks
+                  (place n (combine Fun.add (value q (Arg.reg base)) (Val.num offset))) d.pc
+                  (on d.pc d.code) q n (value q (Arg.reg from_)))
+                refuse).claims
+          → (b < address s base offset) ⊎ (address s base offset + n ≤ b)
+      go false claims = absurd (never_holds ρ claims.0)
+      go true claims =
+          store_stays parts n (address s base offset) (on d.pc d.code)
+            (combine Fun.add (value q (Arg.reg base)) (Val.num offset)) (value q (Arg.reg from_))
+            (address_ok base offset) claims ok b free
+  stays parts (Op.compute rd f u v) claims ok b free = refl
+  stays parts (Op.load rd n as_ base offset) claims ok b free = refl
+  stays parts (Op.branch t if_ u v) claims ok b free = refl
+  stays parts (Op.jump rd) claims ok b free = refl
+  stays parts (Op.jump_to rd base offset) claims ok b free = refl
+  stays parts Op.unknown claims ok b free = refl
+
+  quiet : (b : Bool) → (b && not (accesses d.code)) ≡ true → accesses d.code ≡ false
+  quiet b ok = grind_qf
+
+  pub right :
+      (op : Op) → AllHold ρ (outcome m rules marks op d.pc d.code q).claims → Good op
+  unfolding outcome Reads Writes Tells
+  right (Op.compute rd f u v) claims =
+      tells_if (Op.compute rd f u v)
+        (unmarked m rules marks d.pc && straight m rules marks d.code && not (accesses d.code)) _
+        (λ ok claims.
+          right_quiet (Op.compute rd f u v) grind_qf (quiet (unmarked m rules marks d.pc && straight m rules marks d.code) ok)
+            (λ n a w. w) λ n a v w. w)
+        claims
+  right (Op.load rd n as_ base offset) claims =
+      tells_if (Op.load rd n as_ base offset) (straight m rules marks d.code) _
+        (λ ok.
+          tells_load_at rd n as_ base offset (combine Fun.add (value q (Arg.reg base)) (Val.num offset))
+            (address_ok base offset))
+        claims
+  right (Op.store n base offset from_) claims =
+      tells_if (Op.store n base offset from_) (straight m rules marks d.code) _
+        (λ ok.
+          tells_store_at n base offset from_ (combine Fun.add (value q (Arg.reg base)) (Val.num offset))
+            (address_ok base offset))
+        claims
+  right (Op.branch t if_ u v) claims =
+      tells_if (Op.branch t if_ u v)
+        (unmarked m rules marks d.pc && not (always_jumps d.code) && not (accesses d.code)) _
+        (λ ok claims.
+          right_quiet (Op.branch t if_ u v) grind_qf (quiet (unmarked m rules marks d.pc && not (always_jumps d.code)) ok)
+            (λ n a w. w) λ n a v w. w)
+        claims
+  right (Op.jump rd) claims =
+      tells_if (Op.jump rd)
+        (unmarked m rules marks d.pc && always_jumps d.code && not (jumps_by_register d.code)
+          && not (accesses d.code)) _
+        (λ ok claims.
+          right_quiet (Op.jump rd) grind_qf
+            (quiet (unmarked m rules marks d.pc && always_jumps d.code && not (jumps_by_register d.code)) ok)
+            (λ n a w. w) λ n a v w. w)
+        claims
+  right (Op.jump_to rd base offset) claims =
+      tells_if (Op.jump_to rd base offset) (unmarked m rules marks d.pc && not (accesses d.code)) _
+        (λ ok claims.
+          right_quiet (Op.jump_to rd base offset) grind_qf (quiet (unmarked m rules marks d.pc) ok)
+            (λ n a w. w) λ n a v w. w)
+        claims
+  right Op.unknown claims = tells_refuse Op.unknown claims

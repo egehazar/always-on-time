@@ -1,0 +1,595 @@
+-- Following a program along all its ways at once, with names in place of the numbers that nobody knows.
+-- What has to be true at the end of each way is written down as a duty: a small statement about numbers.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb, leb
+from ontime.Instr use
+    accesses, always_jumps, covers_0, covers_1, covers_2, covers_wide, distance, field,
+    jumps_by_register, may_jump, size, supported, wide
+from ontime.Meaning use
+    Arg, Fun, Op, Test, apply, by_places, does, extend, filled, find, from_left, from_right, meaning,
+    meaning_0, meaning_1, meaning_2, meaning_wide, negative, ones, passes, every_bit, signed, two_registers,
+    with_number, without_sign
+from ontime.Rule use
+    Memory, fetch, memory_of, names, on
+from ontime.Runs use
+    inside
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A number that is not known: what was in a register at the last stop, what the k-th instruction since
+-- then loaded, what was given at the start and never changes, what the watcher had noted at the last
+-- stop, and what was in the `n` bytes from address `a` upwards before the k-th instruction since then.
+pub data Name : Type 0 where
+  register loaded given noted : ℕ → Name
+  held : (n k a : ℕ) → Name
+
+pub data Val : Type 0 where
+  num : ℕ → Val
+  the : Name → Val
+  app : Fun → Val → Val → Val
+  -- the first value if the test on the two numbers passes, or else the second
+  pick : Test → Val → Val → Val → Val → Val
+
+unfoldable pub eval : (Name → ℕ) → Val → ℕ
+eval ρ (num n) = n
+eval ρ (the x) = ρ x
+eval ρ (app f a b) = apply f (eval ρ a) (eval ρ b)
+eval ρ (pick t a b u v) = cond (passes t (eval ρ a) (eval ρ b)) (eval ρ u) (eval ρ v)
+
+unfoldable pub subst : (Name → Val) → Val → Val
+subst σ (num n) = num n
+subst σ (the x) = σ x
+subst σ (app f a b) = app f (subst σ a) (subst σ b)
+subst σ (pick t a b u v) = pick t (subst σ a) (subst σ b) (subst σ u) (subst σ v)
+
+-- Numbers that are known are worked out at once.
+unfoldable pub is_same : Fun → Bool
+is_same Fun.same = true
+is_same _ = false
+
+unfoldable pub fold : Fun → Val → Val → Val
+fold f (num a) (num b) = num (apply f a b)
+fold f u v = app f u v
+
+unfoldable pub combine : Fun → Val → Val → Val
+combine f u v = cond (is_same f) u (fold f u v)
+
+-- Are two of them written the same way?
+unfoldable pub place_of : Fun → ℕ
+place_of Fun.add = 0
+place_of Fun.sub = 1
+place_of Fun.and_ = 2
+place_of Fun.or_ = 3
+place_of Fun.xor_ = 4
+place_of Fun.andn = 5
+place_of Fun.orn = 6
+place_of Fun.xnor = 7
+place_of Fun.sll = 8
+place_of Fun.srl = 9
+place_of Fun.sra = 10
+place_of Fun.slt = 11
+place_of Fun.sltu = 12
+place_of Fun.mul = 13
+place_of Fun.mulhu = 14
+place_of Fun.divu = 15
+place_of Fun.remu = 16
+place_of Fun.minu = 17
+place_of Fun.maxu = 18
+place_of Fun.min_ = 19
+place_of Fun.max_ = 20
+place_of Fun.sh1add = 21
+place_of Fun.sh2add = 22
+place_of Fun.sh3add = 23
+place_of Fun.bset = 24
+place_of Fun.bclr = 25
+place_of Fun.binv = 26
+place_of Fun.bext = 27
+place_of Fun.rol = 28
+place_of Fun.ror = 29
+place_of Fun.sext_b = 30
+place_of Fun.sext_h = 31
+place_of Fun.zext_b = 32
+place_of Fun.zext_h = 33
+place_of Fun.same = 34
+place_of Fun.mulh = 35
+place_of Fun.mulhsu = 36
+place_of Fun.div_ = 37
+place_of Fun.rem_ = 38
+place_of Fun.clz = 39
+place_of Fun.ctz = 40
+place_of Fun.cpop = 41
+place_of Fun.rev8 = 42
+place_of Fun.orc_b = 43
+place_of Fun.some_bits = 44
+place_of Fun.pack = 45
+place_of Fun.packh = 46
+
+unfoldable pub same_test : Test → Test → Bool
+same_test Test.eq Test.eq = true
+same_test Test.lt Test.lt = true
+same_test Test.ltu Test.ltu = true
+same_test _ _ = false
+
+unfoldable pub same_name : Name → Name → Bool
+same_name (register a) (register b) = eqb a b
+same_name (loaded a) (loaded b) = eqb a b
+same_name (given a) (given b) = eqb a b
+same_name (noted a) (noted b) = eqb a b
+same_name (held n k a) (held l i b) = eqb n l && eqb k i && eqb a b
+same_name _ _ = false
+
+unfoldable pub same_val : Val → Val → Bool
+same_val (num a) (num b) = eqb a b
+same_val (the x) (the y) = same_name x y
+same_val (app f a b) (app g c d) = eqb (place_of f) (place_of g) && same_val a c && same_val b d
+same_val (pick s a b u v) (pick t c d w z) =
+    same_test s t && same_val a c && same_val b d && same_val u w && same_val v z
+same_val _ _ = false
+
+-- A statement about two values: the test on them gives `is`.
+pub record Fact : Type 0 where
+  pub test : Test
+  pub left : Val
+  pub right : Val
+  pub is : Bool
+
+unfoldable pub Holds : (Name → ℕ) → Fact → Type 0
+Holds ρ f = passes f.test (eval ρ f.left) (eval ρ f.right) ≡ f.is
+
+unfoldable pub AllHold : (Name → ℕ) → List Fact → Type 0
+AllHold ρ [] = Unit
+AllHold ρ (f ∷ l) = Holds ρ f × AllHold ρ l
+
+unfoldable pub equal : Val → Val → Fact
+equal u v = record { test = Test.eq; left = u; right = v; is = true }
+
+unfoldable pub never : Fact
+never = equal (num 0) (num 1)
+
+-- What the facts say about a test, if they name it or if it is about two numbers.
+unfoldable pub known_fact : List Fact → Test → Val → Val → Option Bool
+known_fact [] t u v = none
+known_fact (f ∷ rest) t u v =
+    cond (same_test f.test t && same_val f.left u && same_val f.right v)
+      (some f.is)
+      (known_fact rest t u v)
+
+unfoldable pub decided : List Fact → Test → Val → Val → Option Bool
+decided facts t (num a) (num b) = some (passes t a b)
+decided facts t u v = known_fact facts t u v
+
+-- A value with every choice made that the facts decide.
+unfoldable pub choose : Option Bool → Val → Val → Val → Val
+choose none u v open_ = open_
+choose (some true) u v open_ = u
+choose (some false) u v open_ = v
+
+unfoldable pub settle : List Fact → Val → Val
+settle facts (num n) = num n
+settle facts (the x) = the x
+settle facts (app f u v) = combine f (settle facts u) (settle facts v)
+settle facts (pick t a b u v) =
+    choose (decided facts t (settle facts a) (settle facts b)) (settle facts u) (settle facts v)
+      (pick t (settle facts a) (settle facts b) (settle facts u) (settle facts v))
+
+unfoldable pub settled : List Fact → Fact → Fact
+settled facts f = record {
+  test = f.test; left = settle facts f.left; right = settle facts f.right; is = f.is;
+}
+
+-- What has to be shown: the claim, wherever the facts hold.
+pub record Duty : Type 0 where
+  pub facts : List Fact
+  pub claim : Fact
+
+unfoldable pub Met : Duty → Type 0
+Met d = (ρ : Name → ℕ) → AllHold ρ d.facts → Holds ρ d.claim
+
+unfoldable pub AllMet : List Duty → Type 0
+AllMet [] = Unit
+AllMet (d ∷ l) = Met d × AllMet l
+
+-- A claim that is clear without a proof: the facts say so, or it says that a value is itself.
+unfoldable pub agree : Bool → Bool → Bool
+agree a b = cond a b (not b)
+
+unfoldable pub is_eq_test : Test → Bool
+is_eq_test Test.eq = true
+is_eq_test _ = false
+
+unfoldable pub clear : List Fact → Fact → Bool
+clear facts f =
+    is_eq_test f.test && f.is && same_val f.left f.right
+    || elim (decided facts f.test f.left f.right) [ none ↦ false | some b ↦ agree f.is b ]
+
+-- Only the facts that share a name with the claim are written down.
+unfoldable pub occurs : Name → Val → Bool
+occurs x (num n) = false
+occurs x (the y) = same_name x y
+occurs x (app f a b) = occurs x a || occurs x b
+occurs x (pick t a b u v) = occurs x a || occurs x b || occurs x u || occurs x v
+
+unfoldable pub shares : Val → Val → Bool
+shares (num n) w = false
+shares (the x) w = occurs x w
+shares (app f a b) w = shares a w || shares b w
+shares (pick t a b u v) w = shares a w || shares b w || shares u w || shares v w
+
+unfoldable pub relevant : List Fact → Fact → List Fact
+relevant [] claim = []
+relevant (f ∷ rest) claim =
+    cond (shares f.left claim.left || shares f.left claim.right
+        || shares f.right claim.left || shares f.right claim.right)
+      (f ∷ relevant rest claim)
+      (relevant rest claim)
+
+-- The duties for some claims, in front of others.
+unfoldable pub duties : List Fact → List Fact → List Duty → List Duty
+duties facts [] rest = rest
+duties facts (f ∷ l) rest =
+    cond (clear facts (settled facts f)) (duties facts l rest)
+      (record { facts = relevant facts (settled facts f); claim = settled facts f }
+        ∷ duties facts l rest)
+
+-- What is known at a place in the program: about the registers and about memory (address, number of
+-- bytes, value), newest first; the facts that led here; and what the watcher has noted. `age` counts
+-- the instructions since the last stop.
+pub record Known : Type 0 where
+  pub regs : List (ℕ × Val)
+  pub mem : List (ℕ × ℕ × Val)
+  pub facts : List Fact
+  pub notes : List (ℕ × Val)
+  pub age : ℕ
+
+unfoldable pub look : (ℕ → Name) → List (ℕ × Val) → ℕ → Val
+look name [] a = the (name a)
+look name (p ∷ rest) a = cond (eqb p.0 a) p.1 (look name rest a)
+
+unfoldable pub value : Known → Arg → Val
+value q (Arg.reg a) = cond (eqb a 0) (num 0) (look register q.regs a)
+value q (Arg.num n) = num n
+
+-- One byte or two out of a longer value, from byte `k` on.
+unfoldable pub part : ℕ → ℕ → Val → Val
+part n k v = combine (cond (eqb n 1) Fun.zext_b Fun.zext_h) (combine Fun.srl v (num (8 * k))) (num 0)
+
+unfoldable pub recall : List (ℕ × ℕ × Val) → ℕ → ℕ → Option Val
+recall [] n a = none
+recall (e ∷ rest) n a =
+    cond (eqb e.0 a && eqb e.1 n) (some e.2)
+      (cond ((eqb n 1 || eqb n 2) && leb e.0 a && leb (a + n) (e.0 + e.1) && leb e.1 4)
+        (some (part n (a - e.0) e.2))
+        (recall rest n a))
+
+-- What is still true of memory after `n` bytes went to address `a`.
+unfoldable pub forget : List (ℕ × ℕ × Val) → ℕ → ℕ → List (ℕ × ℕ × Val)
+forget [] n a = []
+forget (e ∷ rest) n a =
+    cond (leb (e.0 + e.1) a || leb (a + n) e.0) (e ∷ forget rest n a) (forget rest n a)
+
+-- The watcher's rules: what it notes when the program reads from a device, or writes to one, and which
+-- number has to be written there. In them, `noted j` is what it noted before, and `loaded 0` the number
+-- that was read. An address that is not in the rules may not be touched.
+pub record Rules : Type 0 where
+  pub reads : ℕ → Option (List (ℕ × Val))
+  pub writes : ℕ → Option (List Val × List (ℕ × Val))
+
+-- A register that can only hold one of `count` numbers: `first`, `step` more than that, and so on. (The place in a
+-- table that a jump reads its address from, for example.)
+pub record Cases : Type 0 where
+  pub reg : ℕ
+  pub first : ℕ
+  pub step : ℕ
+  pub count : ℕ
+
+-- Where the program reads the sensor and sets the pin, and for how long each access may wait; for how
+-- long the device at an address can keep the processor waiting; for a load or store at an address that is
+-- not known, the part of memory that it has to stay in (its first address, and its length); and the places
+-- where each number that a register can hold is followed by itself.
+pub record Marks : Type 0 where
+  pub sensor : ℕ → Bool
+  pub sensor_at : ℕ
+  pub pin : ℕ → Bool
+  pub pin_at : ℕ
+  pub slow : ℕ → ℕ
+  pub patience : ℕ → ℕ
+  pub region : ℕ → ℕ × ℕ
+  pub cases : ℕ → Option Cases
+
+pub record Outcome : Type 0 where
+  pub claims : List Fact
+  pub ways : List (ℕ × Known)
+
+unfoldable pub refuse : Outcome
+refuse = record { claims = never ∷ []; ways = [] }
+
+unfoldable pub one_way : ℕ → Known → Outcome
+one_way pc q = record { claims = []; ways = (pc, q) ∷ [] }
+
+-- What is in the `n` bytes from address `a` upwards now.
+unfoldable pub holds : Known → ℕ → ℕ → Val
+holds q n a = elim (recall q.mem n a) [ none ↦ the (held n q.age a) | some v ↦ v ]
+
+-- The names at a stop, or in the rules, in what is known now.
+unfoldable pub from_here : Known → Name → Val
+from_here q (register a) = look register q.regs a
+from_here q (loaded k) = the (loaded (q.age + k))
+from_here q (given k) = the (given k)
+from_here q (noted j) = look noted q.notes j
+from_here q (held n k a) = cond (eqb k 0) (holds q n a) (the (held n (q.age + k) a))
+
+unfoldable pub noting : Known → List (ℕ × Val) → List (ℕ × Val)
+noting q [] = q.notes
+noting q (p ∷ rest) = (p.0, subst (from_here q) p.1) ∷ noting q rest
+
+unfoldable pub written : Known → Val → List Val → List Fact
+written q v [] = []
+written q v (e ∷ rest) = equal v (subst (from_here q) e) ∷ written q v rest
+
+unfoldable pub older : Known → Known
+older q = record q { age = suc q.age }
+
+unfoldable pub set_reg : Known → ℕ → Val → Known
+set_reg q rd v = record q { regs = (rd, v) ∷ q.regs; age = suc q.age }
+
+unfoldable pub as_stored : ℕ → Val → Val
+as_stored n v =
+    cond (eqb n 1) (app Fun.zext_b v (num 0)) (cond (eqb n 2) (app Fun.zext_h v (num 0)) v)
+
+-- Where a load or store goes: to the chip's memory, to a device, or to an address that depends on
+-- something that is not known.
+pub data Place : Type 0 where
+  memory device : ℕ → Place
+  somewhere : Val → Place
+
+unfoldable pub place : ℕ → Val → Place
+place n (num a) = cond (inside n a) (memory a) (device a)
+place n v = somewhere v
+
+-- What a load from the chip's memory returns.
+unfoldable pub remembered : Known → ℕ → ℕ → Val
+remembered q n a = elim (recall q.mem n a) [ none ↦ the (loaded q.age) | some v ↦ v ]
+
+-- An address that is not known has to be in some part of the chip's memory for data: the `n` bytes from
+-- address `v` upwards lie in the part that begins at `a` and is `l` long.
+unfoldable pub in_part : ℕ → Val → ℕ → ℕ → List Fact
+in_part n v a l =
+    record { test = Test.ltu; left = v; right = num a; is = false }
+    ∷ record { test = Test.ltu; left = v; right = num (suc (a + l) - n); is = true }
+    ∷ []
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) where
+  unfoldable pub unmarked : ℕ → Bool
+  unmarked pc = not (marks.sensor pc) && not (marks.pin pc)
+
+  -- Not a jump.
+  unfoldable pub straight : ℕ → Bool
+  straight c = not (always_jumps c) && not (may_jump c)
+
+  unfoldable pub load_from : Place → ℕ → ℕ → Known → ℕ → ℕ → Fun → Outcome
+  load_from (memory a) pc next q rd n as_ =
+      cond (unmarked pc)
+        (one_way next (set_reg q rd (combine as_ (remembered q n a) (num 0))))
+        refuse
+  load_from (device a) pc next q rd n as_ =
+      cond (eqb n 4 && not (marks.pin pc) && (not (marks.sensor pc) || eqb a marks.sensor_at)
+          && leb (marks.patience a) (marks.slow pc))
+        (elim (rules.reads a) [
+          | none ↦ refuse
+          | some l ↦
+              one_way next
+                (record (set_reg q rd (combine as_ (the (loaded q.age)) (num 0))) { notes = noting q l })
+        ])
+        refuse
+  load_from (somewhere v) pc next q rd n as_ =
+      let part_ = marks.region pc in
+      cond (unmarked pc && inside part_.1 part_.0)
+        (record {
+          claims = in_part n v part_.0 part_.1;
+          ways = (next, set_reg q rd (combine as_ (the (loaded q.age)) (num 0))) ∷ [];
+        })
+        refuse
+
+  unfoldable pub store_to : Place → ℕ → ℕ → Known → ℕ → Val → Outcome
+  store_to (memory a) pc next q n v =
+      cond (unmarked pc && (eqb n 1 || eqb n 2 || eqb n 4))
+        (one_way next (record (older q) { mem = (a, n, as_stored n v) ∷ forget q.mem n a }))
+        refuse
+  store_to (device a) pc next q n v =
+      cond (eqb n 4 && not (marks.sensor pc) && (not (marks.pin pc) || eqb a marks.pin_at)
+          && leb (marks.patience a) (marks.slow pc))
+        (elim (rules.writes a) [
+          | none ↦ refuse
+          | some rule ↦
+              record {
+                claims = written q v rule.0;
+                ways =
+                    (next, record (older q) { mem = forget q.mem n a; notes = noting q rule.1 }) ∷ [];
+              }
+        ])
+        refuse
+  store_to (somewhere w) pc next q n v =
+      let part_ = marks.region pc in
+      cond (unmarked pc && inside part_.1 part_.0 && leb n part_.1)
+        (record {
+          claims = in_part n w part_.0 part_.1;
+          ways = (next, record (older q) { mem = forget q.mem part_.1 part_.0 }) ∷ [];
+        })
+        refuse
+
+  unfoldable pub with_fact : Known → Fact → Known
+  with_fact q f = record (older q) { facts = f ∷ q.facts }
+
+  -- A branch goes on in both ways, each with one more fact, unless the facts decide it already.
+  unfoldable pub branch_on : Option Bool → ℕ → ℕ → Known → Test → Bool → Val → Val → Outcome
+  branch_on none next to q t if_ u v =
+      record {
+        claims = [];
+        ways =
+            (to, with_fact q (record { test = t; left = u; right = v; is = if_ }))
+            ∷ (next, with_fact q (record { test = t; left = u; right = v; is = not if_ }))
+            ∷ [];
+      }
+  branch_on (some b) next to q t if_ u v = one_way (cond (agree if_ b) to next) (older q)
+
+  unfoldable pub jump_by : Val → ℕ → Known → ℕ → Outcome
+  jump_by (num a) next q rd = one_way (a / 2 * 2) (set_reg q rd (num next))
+  jump_by v next q rd = refuse
+
+  -- What one instruction does to what is known, and what has to be true for that.
+  unfoldable pub outcome : Op → ℕ → ℕ → Known → Outcome
+  outcome (Op.compute rd f a b) pc c q =
+      cond (unmarked pc && straight c && not (accesses c))
+        (one_way (on pc c) (set_reg q rd (combine f (value q a) (value q b))))
+        refuse
+  outcome (Op.load rd n as_ base offset) pc c q =
+      cond (straight c)
+        (load_from (place n (combine Fun.add (value q (Arg.reg base)) (num offset))) pc (on pc c) q rd n as_)
+        refuse
+  outcome (Op.store n base offset from_) pc c q =
+      cond (straight c)
+        (store_to (place n (combine Fun.add (value q (Arg.reg base)) (num offset))) pc (on pc c) q n
+          (value q (Arg.reg from_)))
+        refuse
+  outcome (Op.branch t if_ a b) pc c q =
+      cond (unmarked pc && not (always_jumps c) && not (accesses c))
+        (branch_on (decided q.facts t (value q (Arg.reg a)) (value q (Arg.reg b))) (on pc c) (names pc c)
+          q t if_ (value q (Arg.reg a)) (value q (Arg.reg b)))
+        refuse
+  outcome (Op.jump rd) pc c q =
+      cond (unmarked pc && always_jumps c && not (jumps_by_register c) && not (accesses c))
+        (one_way (names pc c) (set_reg q rd (num (on pc c))))
+        refuse
+  outcome (Op.jump_to rd base offset) pc c q =
+      cond (unmarked pc && not (accesses c))
+        (jump_by (combine Fun.add (value q (Arg.reg base)) (num offset)) (on pc c) q rd)
+        refuse
+  outcome Op.unknown pc c q = refuse
+
+-- PARTS OF MEMORY, each with its first address and its length. The `n` bytes from address `a` upwards lie in
+-- one of them;
+unfoldable pub in_one : List (ℕ × ℕ) → ℕ → ℕ → Bool
+in_one [] n a = false
+in_one (p ∷ l) n a = leb p.0 a && leb (a + n) (p.0 + p.1) || in_one l n a
+
+-- they touch none of them;
+unfoldable pub away : List (ℕ × ℕ) → ℕ → ℕ → Bool
+away [] n a = true
+away (p ∷ l) n a = (leb (p.0 + p.1) a || leb (a + n) p.0) && away l n a
+
+-- they touch none of them, and are in the chip's memory for data.
+unfoldable pub spared : List (ℕ × ℕ) → ℕ → ℕ → Bool
+spared parts n a = inside n a && away parts n a
+
+unfoldable pub all_of_memory : List (ℕ × ℕ)
+all_of_memory = (0x20000000, 0x40000) ∷ (0x20081000, 0x1000) ∷ []
+
+-- Does an instruction change memory only in these parts? `region` is where a store has to go if its address is
+-- not known.
+unfoldable pub goes_in : List (ℕ × ℕ) → ℕ × ℕ → ℕ → Place → Bool
+goes_in parts region n (memory a) = in_one parts n a
+goes_in parts region n (device a) = away all_of_memory n a
+goes_in parts region n (somewhere v) = in_one parts region.1 region.0
+
+unfoldable pub stays_in : List (ℕ × ℕ) → ℕ × ℕ → Op → Known → Bool
+stays_in parts region (Op.store n base offset from_) q =
+    goes_in parts region n (place n (combine Fun.add (value q (Arg.reg base)) (num offset)))
+stays_in parts region (Op.compute rd f a b) q = true
+stays_in parts region (Op.load rd n as_ base offset) q = true
+stays_in parts region (Op.branch t if_ a b) q = true
+stays_in parts region (Op.jump rd) q = true
+stays_in parts region (Op.jump_to rd base offset) q = true
+stays_in parts region Op.unknown q = true
+
+-- A STOP is a place in the program with a list of what is always true there. Whoever gets there has to
+-- show that list, and may forget everything else.
+unfoldable pub stop_at : List (ℕ × Known) → ℕ → Option Known
+stop_at [] pc = none
+stop_at (s ∷ rest) pc = cond (eqb s.0 pc) (some s.1) (stop_at rest pc)
+
+unfoldable pub starting : Known → Known
+starting s = record s { notes = []; age = 0 }
+
+unfoldable pub arrive_facts : Known → List Fact → List Fact
+arrive_facts q [] = []
+arrive_facts q (f ∷ l) =
+    record {
+      test = f.test;
+      left = subst (from_here q) f.left;
+      right = subst (from_here q) f.right;
+      is = f.is;
+    }
+    ∷ arrive_facts q l
+
+unfoldable pub arrive_mem : Known → List (ℕ × ℕ × Val) → List Fact → List Fact
+arrive_mem q [] rest = rest
+arrive_mem q (e ∷ l) rest = equal (holds q e.1 e.0) (subst (from_here q) e.2) ∷ arrive_mem q l rest
+
+unfoldable pub arrive_regs : Known → List (ℕ × Val) → List Fact → List Fact
+arrive_regs q [] rest = rest
+arrive_regs q (p ∷ l) rest =
+    equal (look register q.regs p.0) (subst (from_here q) p.1) ∷ arrive_regs q l rest
+
+unfoldable pub arrive : Known → Known → List Fact
+arrive q s = arrive_regs q s.regs (arrive_mem q s.mem (arrive_facts q s.facts))
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (stops : List (ℕ × Known)) where
+  unfoldable pub enter : (ℕ → Known → List Duty) → ℕ → Known → List Duty
+  enter go pc q = elim (stop_at stops pc) [
+    | none ↦ go pc q
+    | some s ↦ duties q.facts (arrive q s) []
+  ]
+
+  unfoldable pub follow : (ℕ → Known → List Duty) → List (ℕ × Known) → List Duty
+  follow go [] = []
+  follow go (w ∷ l) = enter go w.0 w.1 ++ follow go l
+
+  -- All duties on all ways from here to the next stops, at most `k` instructions far.
+  unfoldable pub explore : ℕ → ℕ → Known → List Duty
+  explore zero pc q = duties q.facts (never ∷ []) []
+  explore (suc k) pc q = elim (fetch m pc) [
+    | none ↦ duties q.facts (never ∷ []) []
+    | some c ↦
+        cond (supported c)
+          (let o = outcome m rules marks (meaning pc c) pc c q in
+            duties q.facts o.claims (follow (explore k) o.ways))
+          (duties q.facts (never ∷ []) [])
+  ]
+
+  unfoldable pub from_all : ℕ → List (ℕ × Known) → List Duty
+  from_all k [] = []
+  from_all k (s ∷ l) = explore k s.0 (starting s.1) ++ from_all k l
+
+-- Each duty once.
+unfoldable pub same_fact : Fact → Fact → Bool
+same_fact f g =
+    same_test f.test g.test && same_val f.left g.left && same_val f.right g.right && agree f.is g.is
+
+unfoldable pub same_facts : List Fact → List Fact → Bool
+same_facts [] [] = true
+same_facts (f ∷ l) (g ∷ m) = same_fact f g && same_facts l m
+same_facts _ _ = false
+
+unfoldable pub listed : Duty → List Duty → Bool
+listed d [] = false
+listed d (e ∷ l) = same_fact d.claim e.claim && same_facts d.facts e.facts || listed d l
+
+unfoldable pub distinct : List Duty → List Duty
+distinct [] = []
+distinct (d ∷ l) = let rest = distinct l in cond (listed d rest) rest (d ∷ rest)
+
+-- Everything that has to be worked out to get the duties of a finished program.
+pub unfolding following = (
+  field, wide, size, covers_wide, covers_0, covers_1, covers_2, supported, accesses,
+  jumps_by_register, always_jumps, may_jump, distance, memory_of, fetch, on, names, signed,
+  extend, without_sign, negative, every_bit, from_left, from_right, ones, filled, apply, passes,
+  two_registers, by_places, with_number, find, does, meaning_wide,
+  meaning_0, meaning_1, meaning_2, meaning, inside, subst, is_same, fold, combine, place_of, part,
+  same_test, same_name, same_val, equal, never, known_fact, decided, choose, settle, settled,
+  agree, is_eq_test, clear, occurs, shares, relevant, duties, look, value, recall, forget,
+  refuse, one_way, holds, from_here, noting, written, older, set_reg, as_stored, place, remembered,
+  in_part, unmarked, straight, load_from, store_to, with_fact, branch_on, jump_by, outcome,
+  stop_at, starting, arrive_facts, arrive_mem, arrive_regs, arrive, enter, follow, explore,
+  from_all, same_fact, same_facts, listed, distinct)

@@ -1,0 +1,9 @@
+name = "ontime"
+defaultTargets = ["Ontime", "ontime"]
+
+[[lean_lib]]
+name = "Ontime"
+
+[[lean_exe]]
+name = "ontime"
+root = "Main"

@@ -1,0 +1,26 @@
+# Everything once, on GitHub's computers: from the chip's published circuit to the finished theorems.
+name: check
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "page/index.html", "page/preview.png", ".github/workflows/page.yml"]
+  workflow_dispatch:
+concurrency:
+  group: check
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get the tools and build AnTT from Anthropic's source
+        run: sh docker/setup.sh
+      - name: Check everything
+        run: sh check.sh
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: build/*.txt

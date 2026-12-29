@@ -1,0 +1,353 @@
+-- The path follower is right, last part: a whole run, however long it is. If the duties are met and
+-- the run begins at a stop, then every instruction of it is as the claims say.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb
+from ontime.Instr use supported
+from ontime.Meaning use Op, meaning, passes
+from ontime.Rule use Covered, Done, Follows, Goes, Memory, fetch
+from ontime.Runs use Computes, State, bytes
+from ontime.SoundStep use Agrees, AllThere, Among, Fits, Right, Works, never_holds, recall_ok, right, works
+from ontime.SoundVal use both_ok, duties_ok, subst_ok
+from ontime.Symbolic use
+    AllHold, AllMet, Fact, Holds, Known, Marks, Name, Rules, Val, arrive, arrive_facts, arrive_mem,
+    arrive_regs, duties, enter, equal, eval, explore, follow, from_all, from_here, holds, look, never,
+    outcome, recall, starting, stop_at, subst
+from ontime.Watch use names_now, notes_after, now, watch
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- ARRIVING AT A STOP: what is known there, from what was known on the way.
+mod _ (ρ new : Name → ℕ) (q : Known) (here : (y : Name) → new y ≡ eval ρ (from_here q y)) where
+  same : (u v : Val) → Holds ρ (equal u v) → eval ρ u ≡ eval ρ v
+  unfolding Holds equal passes
+  same u v h = grind_qf
+
+  facts_there : (l : List Fact) → AllHold ρ (arrive_facts q l) → AllHold new l
+  unfolding AllHold Holds arrive_facts
+  facts_there [] h = tt
+  facts_there (f ∷ l) h =
+      (rw (subst_ok ρ new (from_here q) here f.left, subst_ok ρ new (from_here q) here f.right) h.0,
+        facts_there l h.1)
+
+  regs_there :
+      (s : State) → ((a : ℕ) → s.reg a ≡ eval ρ (look Name.register q.regs a))
+      → ((a : ℕ) → new (Name.register a) ≡ s.reg a) → (l : List (ℕ × Val)) (rest : List Fact)
+      → AllHold ρ (arrive_regs q l rest)
+      → ((a : ℕ) → s.reg a ≡ eval new (look Name.register l a)) × AllHold ρ rest
+  unfolding AllHold arrive_regs look eval
+  regs_there s regs is [] rest h = (λ a. sym (is a), h)
+  regs_there s regs is (p ∷ l) rest h =
+      let (later, others) = regs_there s regs is l rest h.1 in
+      (λ a. go a (eqb p.0 a) refl (later a), others)
+    where
+      first : s.reg p.0 ≡ eval new p.1
+      first =
+          regs p.0
+            ∙ same (look Name.register q.regs p.0) (subst (from_here q) p.1) h.0
+            ∙ sym (subst_ok ρ new (from_here q) here p.1)
+      go :
+          (a : ℕ) (c : Bool) → eqb p.0 a ≡ c → s.reg a ≡ eval new (look Name.register l a)
+          → s.reg a ≡ eval new (cond c p.1 (look Name.register l a))
+      go a true e later = let e' : p.0 ≡ a = grind_qf in rw (← e') first
+      go a false e later = later
+
+  mem_there :
+      (ram : ℕ → ℕ) → ((n a : ℕ) → bytes ram n a ≡ eval ρ (holds q n a)) → (l : List (ℕ × ℕ × Val))
+      (rest : List Fact) → AllHold ρ (arrive_mem q l rest) → AllThere new ram l × AllHold ρ rest
+  unfolding AllHold AllThere arrive_mem
+  mem_there ram there [] rest h = (tt, h)
+  mem_there ram there (e ∷ l) rest h =
+      let (later, others) = mem_there ram there l rest h.1 in
+      ((
+        there e.1 e.0
+          ∙ same (holds q e.1 e.0) (subst (from_here q) e.2) h.0
+          ∙ sym (subst_ok ρ new (from_here q) here e.2),
+        later,
+      ), others)
+
+  pub arrives :
+      (stop : Known) (s : State) (notes : ℕ → ℕ) → ((a : ℕ) → new (Name.register a) ≡ s.reg a)
+      → ((j : ℕ) → new (Name.noted j) ≡ notes j)
+      → ((n a : ℕ) → bytes s.ram n a ≡ eval ρ (holds q n a)) → Agrees ρ q s notes
+      → AllHold ρ (arrive q stop) → Agrees new (starting stop) s notes
+  unfolding arrive starting look eval
+  arrives stop s notes regs noted held fits h =
+      let (r, h') = regs_there s fits.regs regs stop.regs _ h in
+      let (m, h'') = mem_there s.ram held stop.mem _ h' in
+      record { regs = r; ram = m; facts = facts_there stop.facts h''; noted = λ j. sym (noted j) }
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (stops : List (ℕ × Known)) (fuel : ℕ) where
+  -- The duties of the stop at an address are among all duties.
+  at_stop :
+      (l : List (ℕ × Known)) (pc : ℕ) (s : Known) → stop_at l pc ≡ some s
+      → AllMet (from_all m rules marks stops fuel l)
+      → AllMet (explore m rules marks stops fuel pc (starting s))
+  unfolding stop_at from_all
+  at_stop [] pc s e met = absurd (no s e)
+    where
+      no : (s : Known) → none ≡ some s → ⊥
+      no s e = grind_qf
+  at_stop (w ∷ l) pc s e met =
+      let (a, b) = both_ok (explore m rules marks stops fuel w.0 (starting w.1)) (from_all m rules marks stops fuel l) met in
+      go (eqb w.0 pc) refl e a (λ f. at_stop l pc s f b)
+    where
+      go :
+          (c : Bool) → eqb w.0 pc ≡ c → cond c (some w.1) (stop_at l pc) ≡ some s
+          → AllMet (explore m rules marks stops fuel w.0 (starting w.1))
+          → (stop_at l pc ≡ some s → AllMet (explore m rules marks stops fuel pc (starting s)))
+          → AllMet (explore m rules marks stops fuel pc (starting s))
+      go true c e a later =
+          let e' : w.0 ≡ pc = grind_qf in
+          let is : w.1 ≡ s = cc in
+          rw (← e', ← is) a
+      go false c e a later = later e
+
+-- WHAT THE NAMES STAND FOR in a run, and what is known now in their terms.
+mod _ (rules : Rules) (r : ℕ → Done) (x : ℕ → State) (got given start : ℕ → ℕ) where
+  abbrev pub names_at : ℕ → Name → ℕ
+  names_at = now rules r x got given start
+
+  abbrev pub notes_at : ℕ → ℕ → ℕ
+  notes_at = watch rules r x got given start
+
+  -- What is in memory now.
+  pub held_ok :
+      (j base : ℕ) (q : Known) → j ≡ base + q.age → Agrees (names_at base) q (x (suc j)) (notes_at j)
+      → (l a : ℕ) → bytes (x (suc j)).ram l a ≡ eval (names_at base) (holds q l a)
+  unfolding now names_now holds eval
+  held_ok j base q at agrees l a = go (recall q.mem l a) refl
+    where
+      go :
+          (o : Option Val) → recall q.mem l a ≡ o
+          → bytes (x (suc j)).ram l a
+              ≡ eval (names_at base) (elim o [ none ↦ Val.the (Name.held l q.age a) | some v ↦ v ])
+      go none f = ap (λ z. bytes (x (suc z)).ram l a) at
+      go (some v) f = recall_ok (names_at base) (x (suc j)).ram q.mem agrees.ram l a v f
+
+  pub here_ok :
+      (j base : ℕ) (q : Known) → j ≡ base + q.age → Agrees (names_at base) q (x (suc j)) (notes_at j)
+      → (y : Name) → names_at j y ≡ eval (names_at base) (from_here q y)
+  unfolding now names_now from_here eval
+  here_ok j base q at agrees (Name.register a) = agrees.regs a
+  here_ok j base q at agrees (Name.loaded k) = ap (λ z. got (suc z)) (sum at)
+    where
+      sum : j ≡ base + q.age → j + k ≡ base + (q.age + k)
+      sum at = omega
+  here_ok j base q at agrees (Name.given k) = refl
+  here_ok j base q at agrees (Name.noted k) = agrees.noted k
+  here_ok j base q at agrees (Name.held l k a) = go (eqb k 0) refl
+    where
+      sum : j ≡ base + q.age → j + k ≡ base + (q.age + k)
+      sum at = omega
+      go :
+          (c : Bool) → eqb k 0 ≡ c
+          → bytes (x (suc (j + k))).ram l a
+              ≡ eval (names_at base) (cond c (holds q l a) (Val.the (Name.held l (q.age + k) a)))
+      go false e = ap (λ z. bytes (x (suc z)).ram l a) (sum at)
+      go true e =
+          let same : j + k ≡ j = grind_qf in
+          rw same (held_ok j base q at agrees l a)
+
+pub more : (r : ℕ → Done) {j : ℕ} → Covered r j → supported (r (suc j)).code ≡ true → Covered r (suc j)
+unfolding Covered
+more r {j} cov sup i l = go which
+  where
+    which : (i < j) ⊎ (i ≡ j)
+    which = omega
+    go : (i < j) ⊎ (i ≡ j) → supported (r (suc i)).code ≡ true
+    go (inl l) = cov i l
+    go (inr e) = rw e sup
+
+mod _ (m : Memory) (rules : Rules) (marks : Marks) (stops : List (ℕ × Known)) (fuel : ℕ)
+    (r : ℕ → Done) (x : ℕ → State) (got given start : ℕ → ℕ) (n : ℕ) (follows : Follows m r n)
+    (computes : Computes r x got n) (todo : AllMet (from_all m rules marks stops fuel stops)) where
+  abbrev names_here : ℕ → Name → ℕ
+  names_here = names_at rules r x got given start
+
+  abbrev notes_here : ℕ → ℕ → ℕ
+  notes_here = notes_at rules r x got given start
+
+  -- What is known before the instruction number `suc j`: the last stop was at the instruction number
+  -- `suc base`, what is known since then fits, and the duties from here on are met.
+  record Inv (j : ℕ) : Type 0 where
+    pub base : ℕ
+    pub q : Known
+    pub left : ℕ
+    pub at : j ≡ base + q.age
+    pub met : AllMet (explore m rules marks stops left (r (suc j)).pc q)
+    pub agrees : Agrees (names_here base) q (x (suc j)) (notes_here j)
+
+  -- The next instruction is one that the rule covers, it is as the claims say, and what is known after
+  -- it fits as well.
+  record After (j : ℕ) : Type 0 where
+    pub covered : supported (r (suc j)).code ≡ true
+    pub right :
+        Right rules marks (names_here j) (r (suc j)) (x (suc j))
+          (meaning (r (suc j)).pc (r (suc j)).code)
+    pub next : Inv (suc j)
+
+  -- One of the ways is the one that the chip takes.
+  take :
+      (j base age k : ℕ) → j ≡ base + age → (l : List (ℕ × Known))
+      → Among (names_here base) age (r (suc (suc j))).pc (x (suc (suc j))) (notes_here (suc j)) l
+      → AllMet (follow m rules marks stops (explore m rules marks stops k) l) → Inv (suc j)
+  unfolding Among Fits follow enter now names_now starting
+  take j base age k at [] a met = absurd a
+  take j base age k at (w ∷ l) (inr a) met =
+      take j base age k at l a
+        (both_ok (enter m rules marks stops (explore m rules marks stops k) w.0 w.1)
+          (follow m rules marks stops (explore m rules marks stops k) l) met).1
+  take j base age k at (w ∷ l) (inl (there, older, agrees)) met =
+      go (stop_at stops w.0) refl
+        (both_ok (enter m rules marks stops (explore m rules marks stops k) w.0 w.1)
+          (follow m rules marks stops (explore m rules marks stops k) l) met).0
+    where
+      since : j ≡ base + age → w.1.age ≡ suc age → suc j ≡ base + w.1.age
+      since at older = omega
+      go :
+          (o : Option Known) → stop_at stops w.0 ≡ o
+          → AllMet
+              (elim o [
+                | none ↦ explore m rules marks stops k w.0 w.1
+                | some s ↦ duties w.1.facts (arrive w.1 s) []
+              ])
+          → Inv (suc j)
+      go none f met = record {
+        base = base; q = w.1; left = k; at = since at older; met = rw there at met; agrees = agrees;
+      }
+      go (some s) f met = record {
+        base = suc j;
+        q = starting s;
+        left = fuel;
+        at = zero_more;
+        met = at_stop m rules marks stops fuel stops (r (suc (suc j))).pc s (rw there at f) todo;
+        agrees =
+            arrives (names_here base) (names_here (suc j)) w.1
+              (here_ok rules r x got given start (suc j) base w.1 (since at older) agrees)
+              s (x (suc (suc j))) (notes_here (suc j)) (λ a. refl) (λ i. refl)
+              (held_ok rules r x got given start (suc j) base w.1 (since at older) agrees) agrees
+              (duties_ok (names_here base) w.1.facts agrees.facts (arrive w.1 s) [] met).0;
+      }
+        where
+          zero_more : suc j ≡ suc j + (starting s).age
+          zero_more = omega
+
+  -- An instruction that is known and covered.
+  known :
+      (j base k : ℕ) (q : Known) → suc j < n → Covered r j → j ≡ base + q.age
+      → Agrees (names_here base) q (x (suc j)) (notes_here j) → supported (r (suc j)).code ≡ true
+      → AllMet
+          (duties q.facts
+            (outcome m rules marks (meaning (r (suc j)).pc (r (suc j)).code) (r (suc j)).pc (r (suc j)).code q).claims
+            (follow m rules marks stops (explore m rules marks stops k)
+              (outcome m rules marks (meaning (r (suc j)).pc (r (suc j)).code) (r (suc j)).pc (r (suc j)).code q).ways))
+      → After j
+  unfolding now names_now notes_after watch Works
+  known j base k q l cov at agrees sup met =
+      let ρ : Name → ℕ = names_here base in
+      let d : Done = r (suc j) in
+      let op : Op = meaning d.pc d.code in
+      let to : ℕ = (r (suc (suc j))).pc in
+      let here = here_ok rules r x got given start j base q at agrees in
+      let read : ρ (Name.loaded q.age) ≡ got (suc j) = ap (λ z. got (suc z)) (sym at) in
+      let goes : Goes d to = follows.way (suc j) l (more r cov sup) in
+      let small = computes.small (suc j) omega in
+      let (claims, ways) =
+          duties_ok ρ q.facts agrees.facts (outcome m rules marks op d.pc d.code q).claims
+            (follow m rules marks stops (explore m rules marks stops k)
+              (outcome m rules marks op d.pc d.code q).ways) met in
+      record {
+        covered = sup;
+        right =
+            right m rules marks ρ (names_here j) q d to (got (suc j)) (x (suc j)) (x (suc (suc j)))
+              (notes_here j) (notes_here (suc j)) here agrees read goes small op claims;
+        next =
+            take j base q.age k at (outcome m rules marks op d.pc d.code q).ways
+              (works m rules marks ρ (names_here j) q d to (got (suc j)) (x (suc j)) (x (suc (suc j)))
+                (notes_here j) (notes_here (suc j)) here agrees read goes small op
+                (computes.regs (suc j) l sup) (computes.ram (suc j) l sup) (computes.does (suc j) l sup)
+                (λ i. refl) claims)
+              ways;
+      }
+
+  step : (j : ℕ) → suc j < n → Covered r j → Inv j → After j
+  unfolding duties explore AllHold
+  step j l cov i = by_fuel i.left i.met
+    where
+      by_fuel :
+          (k : ℕ) → AllMet (explore m rules marks stops k (r (suc j)).pc i.q) → After j
+      by_fuel zero met =
+          absurd
+            (never_holds (names_here i.base)
+              (duties_ok (names_here i.base) i.q.facts i.agrees.facts (never ∷ []) [] met).0.0)
+      by_fuel (suc k) met = by_code (fetch m (r (suc j)).pc) refl met
+        where
+          by_code :
+              (o : Option ℕ) → fetch m (r (suc j)).pc ≡ o
+              → AllMet
+                  (elim o [
+                    | none ↦ duties i.q.facts (never ∷ []) []
+                    | some c ↦
+                        cond (supported c)
+                          (duties i.q.facts
+                            (outcome m rules marks (meaning (r (suc j)).pc c) (r (suc j)).pc c i.q).claims
+                            (follow m rules marks stops (explore m rules marks stops k)
+                              (outcome m rules marks (meaning (r (suc j)).pc c) (r (suc j)).pc c i.q).ways))
+                          (duties i.q.facts (never ∷ []) [])
+                  ])
+              → After j
+          by_code none f met =
+              absurd
+                (never_holds (names_here i.base)
+                  (duties_ok (names_here i.base) i.q.facts i.agrees.facts (never ∷ []) [] met).0.0)
+          by_code (some c) f met =
+              by_support (supported (r (suc j)).code) refl (rw is met)
+            where
+              is : (r (suc j)).code ≡ c
+              is = follows.code j omega cov c f
+              by_support :
+                  (b : Bool) → supported (r (suc j)).code ≡ b
+                  → AllMet
+                      (cond b
+                        (duties i.q.facts
+                          (outcome m rules marks (meaning (r (suc j)).pc (r (suc j)).code) (r (suc j)).pc
+                            (r (suc j)).code i.q).claims
+                          (follow m rules marks stops (explore m rules marks stops k)
+                            (outcome m rules marks (meaning (r (suc j)).pc (r (suc j)).code) (r (suc j)).pc
+                              (r (suc j)).code i.q).ways))
+                        (duties i.q.facts (never ∷ []) []))
+                  → After j
+              by_support false sup met =
+                  absurd
+                    (never_holds (names_here i.base)
+                      (duties_ok (names_here i.base) i.q.facts i.agrees.facts (never ∷ []) [] met).0.0)
+              by_support true sup met = known j i.base k i.q l cov i.at i.agrees sup met
+
+  -- THE WHOLE RUN. It begins at a stop, and what the stop's list says is true there.
+  mod _ (entry : Known) (at_entry : stop_at stops (r 1).pc ≡ some entry)
+      (true_there : Agrees (names_here 0) (starting entry) (x 1) start) where
+    all_along : (j : ℕ) → suc j ≤ n → Covered r j × Inv j
+    unfolding Covered starting watch
+    all_along zero l =
+        (λ i none_. absurd omega,
+          record {
+            base = 0; q = starting entry; left = fuel; at = refl;
+            met = at_stop m rules marks stops fuel stops (r 1).pc entry at_entry todo;
+            agrees = true_there;
+          })
+    all_along (suc j) l =
+        let (cov, inv) = all_along j omega in
+        let after = step j l cov inv in
+        (more r cov after.covered, after.next)
+
+    pub covered_all : (j : ℕ) → suc j ≤ n → Covered r j
+    covered_all j l = (all_along j l).0
+
+    pub right_all :
+        (j : ℕ) → suc j < n
+        → Right rules marks (names_here j) (r (suc j)) (x (suc j))
+            (meaning (r (suc j)).pc (r (suc j)).code)
+    right_all j l = let (cov, inv) = all_along j omega in (step j l cov inv).right

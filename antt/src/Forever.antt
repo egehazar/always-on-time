@@ -1,0 +1,418 @@
+-- The checker for programs that never end, and the proof that it is right.
+-- Here every instruction in the list has to keep its promise, the goal too: after it, the next goal is
+-- again at most `again` cycles away. So the list must be closed: nothing in it leads out of it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, leb-eq-true_iff
+from ontime.Check use accesses_of_jump, claimed, cost_after_jump, late
+from ontime.Instr use
+    accesses, always_jumps, divides, jumps_by_register, may_jump, supported, wide
+from ontime.Rule use
+    Covered, Done, Follows, Forever, Goes, Memory, Reacts, Whenever, cost, fetch, names, on
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+mod _ (m : Memory) (slow : ℕ → ℕ) (goal : ℕ → ℕ → Bool) where
+  -- How long it may take from the instruction `c` at `pc` to the next goal.
+  unfoldable pub allowed : ℕ → ℕ → ℕ → ℕ → ℕ
+  allowed again pc c w = cond (goal pc c) again w
+
+  -- `w` cycles are enough until the next goal, if the instruction `c` at `pc` leads to `to`.
+  unfoldable pub reaches : List (ℕ × ℕ) → ℕ → ℕ → Bool → ℕ → ℕ → Bool
+  reaches most pc c jumped to w = elim (fetch m to) [
+    | none ↦ false
+    | some next ↦ elim (claimed most to) [
+        | none ↦ false
+        | some rest ↦
+            leb (cost c jumped next to + late m slow goal pc c + cond (goal to next) 0 rest) w
+      ]
+  ]
+
+  -- From the instruction at `pc`, is the next goal really at most that far away?
+  unfoldable pub keeps : ℕ → List (ℕ × ℕ) → ℕ → ℕ → Bool
+  keeps again most pc w = elim (fetch m pc) [
+    | none ↦ false
+    | some c ↦ supported c && not (jumps_by_register c)
+        && (always_jumps c || reaches most pc c false (on pc c) (allowed again pc c w))
+        && (not (always_jumps c || may_jump c)
+          || reaches most pc c true (names pc c) (allowed again pc c w))
+  ]
+
+  unfoldable pub all_keep : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+  all_keep again most [] = true
+  all_keep again most (p ∷ rest) = keeps again most p.0 p.1 && all_keep again most rest
+
+  unfoldable pub all_below : ℕ → List (ℕ × ℕ) → Bool
+  all_below limit [] = true
+  all_below limit (p ∷ rest) = leb p.1 limit && all_below limit rest
+
+  -- The first instruction comes after a jump.
+  unfoldable pub begins : List (ℕ × ℕ) → ℕ → ℕ → Bool
+  begins most entry limit = elim (fetch m entry) [
+    | none ↦ false
+    | some c ↦ elim (claimed most entry) [
+        | none ↦ false
+        | some w ↦ leb (1 + cond (wide c && eqb (entry % 4) 2) 2 1 + divides c + w) limit
+      ]
+  ]
+
+  -- The whole check for `Forever`,
+  unfoldable pub check_forever : ℕ → ℕ → List (ℕ × ℕ) → Bool
+  check_forever entry limit most =
+      begins most entry limit && all_below limit most && all_keep limit most most
+
+  -- and for `Whenever`: from each place for which `here` holds, the goal is close enough.
+  unfoldable pub close_there : ℕ → (ℕ → Bool) → ℕ → ℕ → ℕ → Bool
+  close_there again here limit pc w =
+      not (here pc)
+      || elim (fetch m pc) [ none ↦ false | some c ↦ leb (allowed again pc c w) limit ]
+
+  unfoldable pub all_close : ℕ → (ℕ → Bool) → ℕ → List (ℕ × ℕ) → Bool
+  all_close again here limit [] = true
+  all_close again here limit (p ∷ rest) =
+      close_there again here limit p.0 p.1 && all_close again here limit rest
+
+  unfoldable pub known : List (ℕ × ℕ) → ℕ → Bool
+  known most entry = elim (fetch m entry) [
+    | none ↦ false
+    | some c ↦ elim (claimed most entry) [ none ↦ false | some w ↦ true ]
+  ]
+
+  unfoldable pub check_whenever : ℕ → (ℕ → Bool) → ℕ → ℕ → List (ℕ × ℕ) → Bool
+  check_whenever entry here again limit most =
+      known most entry && all_close again here limit most && all_keep again most most
+
+  claimed_keeps :
+      (again : ℕ) (most l : List (ℕ × ℕ)) → all_keep again most l ≡ true → (pc w : ℕ)
+      → claimed l pc ≡ some w → keeps again most pc w ≡ true
+  unfolding all_keep claimed
+  claimed_keeps again most [] h pc w e = grind_qf
+  claimed_keeps again most (p ∷ rest) h pc w e =
+      grind_qf λ (h' : all_keep again most rest ≡ true) (e' : claimed rest pc ≡ some w).
+        claimed_keeps again most rest h' pc w e'
+
+  claimed_below :
+      (limit : ℕ) (l : List (ℕ × ℕ)) → all_below limit l ≡ true → (pc w : ℕ) → claimed l pc ≡ some w
+      → w ≤ limit
+  unfolding all_below claimed
+  claimed_below limit [] h pc w e = grind_qf
+  claimed_below limit (p ∷ rest) h pc w e =
+      grind_qf λ (h' : all_below limit rest ≡ true) (e' : claimed rest pc ≡ some w).
+        claimed_below limit rest h' pc w e'
+
+  claimed_close :
+      (again : ℕ) (here : ℕ → Bool) (limit : ℕ) (l : List (ℕ × ℕ))
+      → all_close again here limit l ≡ true → (pc w : ℕ) → claimed l pc ≡ some w
+      → close_there again here limit pc w ≡ true
+  unfolding all_close claimed
+  claimed_close again here limit [] h pc w e = grind_qf
+  claimed_close again here limit (p ∷ rest) h pc w e =
+      grind_qf λ (h' : all_close again here limit rest ≡ true) (e' : claimed rest pc ≡ some w).
+        claimed_close again here limit rest h' pc w e'
+
+one_or_more : (a : ℕ) (j : Bool) (b pc : ℕ) → 1 ≤ cost a j b pc
+unfolding cost
+one_or_more a j b pc = omega
+
+mod _ (m : Memory) (slow : ℕ → ℕ) (goal : ℕ → ℕ → Bool) (again : ℕ) (most : List (ℕ × ℕ)) where
+  -- What `keeps` gives: the next instruction is known, and close enough.
+  goes_on :
+      (d : Done) (to w : ℕ) → keeps m slow goal again most d.pc w ≡ true → fetch m d.pc ≡ some d.code
+      → Goes d to
+      → (next rest : ℕ)
+        × (fetch m to ≡ some next)
+        × (claimed most to ≡ some rest)
+        × (cost d.code d.jumped next to + late m slow goal d.pc d.code + cond (goal to next) 0 rest
+            ≤ allowed m slow goal again d.pc d.code w)
+  unfolding keeps reaches Goes
+  goes_on d to w h there way = grind_qf
+
+  -- Every instruction leads somewhere, and that takes at least a cycle.
+  some_time :
+      (pc c w : ℕ) → keeps m slow goal again most pc w ≡ true → fetch m pc ≡ some c
+      → 1 ≤ allowed m slow goal again pc c w
+  unfolding keeps reaches cost
+  some_time pc c w h there = grind_qf
+
+  is_covered :
+      (pc c w : ℕ) → keeps m slow goal again most pc w ≡ true → fetch m pc ≡ some c
+      → supported c ≡ true
+  unfolding keeps
+  is_covered pc c w h there = grind_qf
+
+  mod _ (r : ℕ → Done) (n : ℕ) (f : Follows m r n)
+      (quick : (i : ℕ) → i < n → (r i).waited ≤ slow (r i).pc)
+      (ok : all_keep m slow goal again most most ≡ true) where
+    -- What is known about the instruction number `i`, however long the program has been running.
+    record Known (i : ℕ) : Type 0 where
+      left : ℕ
+      claims : claimed most (r i).pc ≡ some left
+      there : fetch m (r i).pc ≡ some (r i).code
+      covered : Covered r i
+
+    next_known :
+        (i : ℕ) → i < n → Covered r i → (c w : ℕ) → fetch m (r (suc i)).pc ≡ some c
+        → claimed most (r (suc i)).pc ≡ some w
+        → ((r (suc i)).code ≡ c) × (k : Known (suc i)) × (k.left ≡ w)
+    unfolding Covered
+    next_known i l cov c w found claims = (
+        same,
+        record {
+          left = w;
+          claims = claims;
+          there = rw same found;
+          covered = λ j k. grind now;
+        },
+        refl,
+      )
+      where
+        same : (r (suc i)).code ≡ c
+        same = f.code i l cov c found
+        now : supported (r (suc i)).code ≡ true
+        now =
+            is_covered (r (suc i)).pc (r (suc i)).code w
+              (claimed_keeps m slow goal again most most ok (r (suc i)).pc w claims)
+              (rw same found)
+
+    -- An instruction waits no longer than it may, and only if it is a load or a store.
+    waits_right : (i : ℕ) → i < n → Covered r i → (r i).waited ≤ late m slow goal (r i).pc (r i).code
+    unfolding late
+    waits_right i l cov = go (accesses (r i).code) refl
+      where
+        go : (b : Bool) → accesses (r i).code ≡ b → (r i).waited ≤ cond b (slow (r i).pc) 0
+        go true e = quick i l
+        go false e = omega (f.waits i l cov e)
+
+    -- How long the next goal may take from the instruction number `i`.
+    unfoldable time : (i : ℕ) → Known i → ℕ
+    time i k = allowed m slow goal again (r i).pc (r i).code k.left
+
+    kept : (i : ℕ) (k : Known i) → keeps m slow goal again most (r i).pc k.left ≡ true
+    kept i k = claimed_keeps m slow goal again most most ok (r i).pc k.left k.claims
+
+    -- One step: the next instruction is known, and comes within what is claimed.
+    step :
+        (i : ℕ) → i < n → (k : Known i)
+        → (k' : Known (suc i))
+          × ((r (suc i)).finish + cond (goal (r (suc i)).pc (r (suc i)).code) 0 k'.left
+              ≤ (r i).finish + time i k)
+          × (1 + cond (goal (r (suc i)).pc (r (suc i)).code) 0 k'.left ≤ time i k)
+    unfolding time
+    step i l k =
+        let (next, rest, found, claims, close) =
+              goes_on (r i) (r (suc i)).pc k.left (kept i k) k.there (f.way i l k.covered) in
+        let (same, k', left_is) = next_known i l k.covered next rest found claims in
+        let close' = rw (← same, ← left_is) at close in
+        (
+          k',
+          omega (f.rule i l k'.covered, waits_right i l k.covered, close'),
+          omega (one_or_more (r i).code (r i).jumped (r (suc i)).code (r (suc i)).pc, close'),
+        )
+
+    time_is : (i : ℕ) (k : Known i) → goal (r i).pc (r i).code ≡ false → time i k ≡ k.left
+    unfolding time allowed
+    time_is i k e = rw e
+
+    -- After the instruction number `i`, the goal is reached within `t` cycles.
+    unfoldable Within : ℕ → ℕ → Type 0
+    Within i t =
+        (j : ℕ)
+        × (i < j)
+        × (j ≤ i + t)
+        × (goal (r j).pc (r j).code ≡ true)
+        × ((r j).finish ≤ (r i).finish + t)
+
+    -- From any instruction, the next goal is within what is claimed there.
+    arrives : (d i : ℕ) (k : Known i) → time i k ≤ d → i + time i k ≤ n → Within i (time i k)
+    unfolding time Within
+    arrives zero i k short long =
+        absurd (omega (some_time (r i).pc (r i).code k.left (kept i k) k.there, short))
+    arrives (suc d) i k short long =
+        go (arrives d) (goal (r (suc i)).pc (r (suc i)).code) refl
+      where
+        l : i < n
+        l = omega (some_time (r i).pc (r i).code k.left (kept i k) k.there, long)
+        go :
+            ((i' : ℕ) (k' : Known i') → time i' k' ≤ d → i' + time i' k' ≤ n → Within i' (time i' k'))
+            → (b : Bool) → goal (r (suc i)).pc (r (suc i)).code ≡ b
+            → Within i (time i k)
+        go later true e =
+            let (k', soon, few) = step i l k in
+            (suc i, omega, omega (rw e at few), e, omega (rw e at soon))
+        go later false e =
+            let (k', soon, few) = step i l k in
+            let left_is = time_is (suc i) k' e in
+            let (j, after, before, there, then) =
+                  later (suc i) k' (omega (left_is, rw e at few, short))
+                    (omega (left_is, rw e at few, long)) in
+            (j, omega after, omega (left_is, rw e at few, before), there,
+              omega (left_is, rw e at soon, then))
+
+    always_known : known m slow goal most (r 1).pc ≡ true → (i : ℕ) → i < n → Known (suc i)
+    unfolding known Covered
+    always_known h zero l =
+        let (c, w, found, claims) = first in
+        (next_known zero l (λ j k. absurd omega) c w found claims).1
+      where
+        first :
+            (c w : ℕ)
+            × (fetch m (r 1).pc ≡ some c)
+            × (claimed most (r 1).pc ≡ some w)
+        first = grind_qf
+    always_known h (suc i) l = (step (suc i) l (always_known h i omega)).0
+
+    -- No claim is above the limit, and so no goal is further away.
+    time_below :
+        (limit : ℕ) → again ≤ limit → all_below m slow goal limit most ≡ true → (i : ℕ) (k : Known i)
+        → time i k ≤ limit
+    unfolding time allowed
+    time_below limit short below i k = go (goal (r i).pc (r i).code)
+      where
+        go : (b : Bool) → cond b again k.left ≤ limit
+        go true = short
+        go false = claimed_below m slow goal limit most below (r i).pc k.left k.claims
+
+    -- From the jump that led to the first instruction.
+    from_the_jump :
+        (limit : ℕ) (k : Known 1) → (r 1).finish + k.left ≤ (r 0).finish + limit → 1 + k.left ≤ limit
+        → limit ≤ n → Within 0 limit
+    unfolding Within
+    from_the_jump limit k soon few long = go (goal (r 1).pc (r 1).code) refl
+      where
+        go : (b : Bool) → goal (r 1).pc (r 1).code ≡ b → Within 0 limit
+        go true e = (1, omega, omega few, e, omega soon)
+        go false e =
+            let left_is = time_is 1 k e in
+            let (j, after, before, there, then) =
+                  arrives (time 1 k) 1 k omega (omega (left_is, few, long)) in
+            (j, omega after, omega (left_is, before, few), there, omega (left_is, then, soon))
+
+-- THE CHECKER IS RIGHT: what it accepts keeps reaching the goal, forever.
+pub forever :
+    (m : Memory) (slow : ℕ → ℕ) (entry : ℕ) (goal : ℕ → ℕ → Bool) (limit : ℕ) (most : List (ℕ × ℕ))
+    → check_forever m slow goal entry limit most ≡ true
+    → Forever m slow entry goal limit
+unfolding Forever check_forever begins known Within Covered
+forever m slow entry goal limit most h r n f quick e i long = go i long
+  where
+    keep : all_keep m slow goal limit most most ≡ true
+    keep = grind_qf
+    below : all_below m slow goal limit most ≡ true
+    below = grind_qf
+    first :
+        (c w : ℕ)
+        × (fetch m (r 1).pc ≡ some c)
+        × (claimed most (r 1).pc ≡ some w)
+        × (1 + cond (wide c && eqb ((r 1).pc % 4) 2) 2 1 + divides c + w ≤ limit)
+    first = grind_qf
+    there : known m slow goal most (r 1).pc ≡ true
+    there = grind_qf
+    go : (i : ℕ) → i + limit ≤ n → Within m slow goal limit most r n f quick keep i limit
+    go zero long =
+        let (c, w, found, claims, fast) = first in
+        let l : 0 < n = omega (fast, long) in
+        let (same, k, left_is) =
+              next_known m slow goal limit most r n f quick keep zero l (λ j k. absurd omega) c w found
+                claims in
+        let no_wait = f.waits 0 l (λ j k. absurd omega) (accesses_of_jump (r 0).code f.begins.1) in
+        let price = cost_after_jump (r 0).code (r 1).code (r 1).pc (r 0).jumped f.begins.1 in
+        let fast' = rw (← same) at fast in
+        from_the_jump m slow goal limit most r n f quick keep limit k
+          (omega (f.rule 0 l k.covered, price, no_wait, fast', left_is))
+          (omega (fast', left_is))
+          (omega long)
+    go (suc i) long =
+        let k = always_known m slow goal limit most r n f quick keep there i (omega long) in
+        let short = time_below m slow goal limit most r n f quick keep limit omega below (suc i) k in
+        let (j, after, before, there, then) =
+              arrives m slow goal limit most r n f quick keep limit (suc i) k short
+                (omega (short, long)) in
+        (j, after, omega (before, short), there, omega (then, short))
+
+-- And the same from one place to another.
+pub whenever :
+    (m : Memory) (slow : ℕ → ℕ) (entry : ℕ) (here : ℕ → Bool) (goal : ℕ → ℕ → Bool) (limit again : ℕ)
+    (most : List (ℕ × ℕ))
+    → check_whenever m slow goal entry here again limit most ≡ true
+    → Whenever m slow entry here goal limit
+unfolding Whenever check_whenever close_there known Within time allowed
+whenever m slow entry here goal limit again most h r n f quick e zero pos at_here long = absurd omega
+whenever m slow entry here goal limit again most h r n f quick e (suc i) pos at_here long =
+    let k = always_known m slow goal again most r n f quick keep there i (omega long) in
+    let short = close k in
+    let (j, after, before, there, then) =
+          arrives m slow goal again most r n f quick keep limit (suc i) k short (omega (short, long)) in
+    (j, after, omega (before, short), there, omega (then, short))
+  where
+    keep : all_keep m slow goal again most most ≡ true
+    keep = grind_qf
+    all_near : all_close m slow goal again here limit most ≡ true
+    all_near = grind_qf
+    there : known m slow goal most (r 1).pc ≡ true
+    there = grind_qf
+    close :
+        (k : Known m slow goal again most r n f quick keep (suc i))
+        → time m slow goal again most r n f quick keep (suc i) k ≤ limit
+    close k =
+        let near =
+              claimed_close m slow goal again here limit most all_near (r (suc i)).pc k.left k.claims in
+        grind_qf (near, k.there, at_here)
+
+-- Any moment after the start falls between two instructions.
+last_before :
+    (r : ℕ → Done) (t : ℕ) → (r 0).finish ≤ t → (n : ℕ)
+    → (i : ℕ) × (i ≤ n) × ((r i).finish ≤ t) × (i < n → t < (r (suc i)).finish)
+last_before r t start zero = (zero, omega, start, λ l. absurd omega)
+last_before r t start (suc n) = go (leb (r (suc n)).finish t) refl (last_before r t start n)
+  where
+    go :
+        (over : Bool) → leb (r (suc n)).finish t ≡ over
+        → (i : ℕ) × (i ≤ n) × ((r i).finish ≤ t) × (i < n → t < (r (suc i)).finish)
+        → (i : ℕ) × (i ≤ suc n) × ((r i).finish ≤ t) × (i < suc n → t < (r (suc i)).finish)
+    go true e found = (suc n, omega, (leb-eq-true_iff (r (suc n)).finish t).0 e, λ l. absurd omega)
+    go false e (i, below, before, after) = (i, omega, before, λ l. grind_qf (e, after, below, l))
+
+-- Every instruction takes a cycle at least.
+finish_grows :
+    (m : Memory) (r : ℕ → Done) (n : ℕ) → Follows m r n → (d i j : ℕ) → j ≡ i + d → j ≤ n
+    → (r i).finish + d ≤ (r j).finish
+finish_grows m r n f zero i j e l =
+    let same : j ≡ i = omega in
+    rw same omega
+finish_grows m r n f (suc d) i j e l =
+    let same : j ≡ suc (i + d) = omega in
+    rw same (omega (finish_grows m r n f d i (i + d) refl (omega (e, l)), f.later (i + d) (omega (e, l))))
+
+-- IT ALWAYS REACTS IN TIME, if it reads the sensor at least every `most` cycles, and the pin follows
+-- each reading within `soon`.
+pub reacts :
+    (m : Memory) (slow : ℕ → ℕ) (entry : ℕ) (sensor pin : ℕ → Bool) (most soon limit : ℕ)
+    → Forever m slow entry (λ pc c. sensor pc) most
+    → Whenever m slow entry sensor (λ pc c. pin pc) soon
+    → most + soon ≤ limit
+    → Reacts m slow entry sensor pin limit
+unfolding Forever Whenever Reacts
+reacts m slow entry sensor pin most soon limit reads sets fits r n f quick e t start long =
+    let (i, i_below, before, after) = last_before r t start n in
+    let far = finish_grows m r n f i 0 i omega i_below in
+    let (j, i_j, j_below, at_sensor, j_soon) = reads r n f quick e i (omega (far, before, long, fits)) in
+    let (k, j_k, k_below, at_pin, k_soon) =
+          sets r n f quick e j omega at_sensor (omega (far, before, long, fits, j_below)) in
+    let j_n : j ≤ n = omega (far, before, long, fits, j_below) in
+    let next = finish_grows m r n f (j - suc i) (suc i) j (omega i_j) j_n in
+    (
+      j,
+      k,
+      j_k,
+      omega (k_below, j_below, far, before, long, fits),
+      omega (after (omega (i_j, j_n)), next),
+      at_sensor,
+      at_pin,
+      omega (k_soon, j_soon, before, fits),
+    )
+
+-- What has to be opened for the checker to run, besides what `Check.running` names.
+pub unfolding running_on =
+    (allowed, reaches, keeps, all_keep, all_below, begins, check_forever, close_there, all_close, known,
+      check_whenever)

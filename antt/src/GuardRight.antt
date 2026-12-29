@@ -1,0 +1,102 @@
+-- The controller's program sets the pin to the right value.
+from Prim.Native.Nat use ℕ
+from native.Bool use leb, ltb
+from ontime.Guard use image, pin, sensor, slow
+from ontime.Meaning use Fun, Test, apply, passes
+from ontime.Motor use mode, motor_rules
+from ontime.Rule use memory_of
+from ontime.SoundVal use distinct_ok
+from ontime.Symbolic use
+    AllHold, AllMet, Duty, Fact, Holds, Known, Marks, Met, Name, Val, distinct, equal, eval, following,
+    from_all
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+-- How long a load or store may have to wait, by its address. A device on the slow bus keeps the
+-- processor waiting for up to 8 cycles; the current sensor, which has a clock of its own, for up to 64;
+-- the pins never.
+unfoldable pub patience : ℕ → ℕ
+patience a = cond (ltb a 0x60000000) (cond (leb 0x400a0000 a && ltb a 0x400a8000) 64 8) 0
+
+unfoldable pub marks : Marks
+marks = record {
+  sensor = sensor; sensor_at = 0x400a0004; pin = pin; pin_at = 0xd0000010; slow = slow;
+  patience = patience; region = λ pc. (0x20081000, 0x1000); cases = λ pc. none;
+}
+
+unfoldable pub below : Val → ℕ → Fact
+below v n = record { test = Test.ltu; left = v; right = Val.num n; is = true }
+
+-- What is always true where a round of the loop begins,
+unfoldable pub round : Known
+round = record {
+  regs = [
+    (2, Val.num 0x20081fb0), (7, Val.num 0x20081000), (18, Val.num 2048), (17, mode),
+    (8, Val.num 0x1000), (9, Val.num 1033), (19, Val.num 8), (20, Val.num 0x40070000),
+    (21, Val.num 0xffff), (22, Val.num 421), (16, Val.num 0x400a0000), (29, Val.num 0x400a0004),
+    (28, Val.num 0xd0000004), (5, Val.num 0x40070018), (30, Val.num 0xd0000010), (31, Val.num 63) ];
+  mem = [ (0x20081008, 4, Val.num 1501) ];
+  facts = [ below (Val.the (Name.register 12)) 9, below mode 3 ];
+  notes = [];
+  age = 0;
+}
+
+-- and at the program's first instruction: nothing at all is known about registers and memory there. The
+-- watcher begins with the mode 0.
+unfoldable pub first : Known
+first = record { regs = []; mem = []; facts = [ equal (Val.num 0) mode ]; notes = []; age = 0 }
+
+unfoldable pub stops : List (ℕ × Known)
+stops = [ (0x20080000, first), (0x2008007a, round), (0x200800e0, round) ]
+
+unfoldable pub all_todo : List Duty
+all_todo = from_all (memory_of 0x20080000 image) motor_rules marks stops 200 stops
+
+-- What is left of them, each one once:
+unfoldable pub left : List Duty
+left = [
+  -- the mode at the start is one of the three;
+  duty (equal (Val.num 0) mode ∷ []) (below mode 3),
+  -- the machine code for "8 if the mode is 1, or else 0" gives that;
+  duty (below mode 3 ∷ [])
+    (equal
+      (Val.app Fun.sll (Val.app Fun.sltu (Val.app Fun.add mode (Val.num 0xffffffff)) (Val.num 1)) (Val.num 3))
+      (Val.pick Test.eq mode (Val.num 1) (Val.num 8) (Val.num 0))),
+  -- a bit that is not 0 is 1;
+  duty (isn't button 0 ∷ []) (equal button (Val.num 1)),
+  -- and the bytes of a frame that are still to be sent, 1 to 8, are read from where the frame is.
+  duty (isn't bytes_left 0 ∷ below bytes_left 9 ∷ [])
+    (record { test = Test.ltu; left = next_byte; right = Val.num 0x20081000; is = false }),
+  duty (isn't bytes_left 0 ∷ below bytes_left 9 ∷ []) (below next_byte 0x20082000),
+  duty (isn't bytes_left 0 ∷ below bytes_left 9 ∷ [])
+    (below (Val.app Fun.add bytes_left (Val.num 0xffffffff)) 9) ]
+  where
+    duty : List Fact → Fact → Duty
+    duty facts claim = record { facts = facts; claim = claim }
+    isn't : Val → ℕ → Fact
+    isn't v n = record { test = Test.eq; left = v; right = Val.num n; is = false }
+    button : Val
+    button = Val.app Fun.bext (Val.the (Name.loaded 2)) (Val.num 2)
+    bytes_left : Val
+    bytes_left = Val.the (Name.register 12)
+    next_byte : Val
+    next_byte =
+        Val.app Fun.add
+          (Val.app Fun.add (Val.app Fun.sub (Val.num 8) bytes_left) (Val.num 0x20081fb0))
+          (Val.num 8)
+
+these : distinct all_todo ≡ left
+unfolding following image sensor pin slow patience marks below round first stops all_todo left motor_rules
+these = refl
+
+-- And they are true.
+met : AllMet left
+unfolding left AllMet Met AllHold Holds equal below eval apply passes
+met =
+    (λ ρ h. grind_qf, (λ ρ h. grind_qf, (λ ρ h. grind_qf, (λ ρ h. grind_qf, (λ ρ h. grind_qf,
+      (λ ρ h. grind_qf, tt))))))
+
+pub all_met : AllMet all_todo
+all_met = distinct_ok all_todo (rw these met)

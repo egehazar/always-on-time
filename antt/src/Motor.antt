@@ -1,0 +1,76 @@
+-- The rules for the overcurrent monitor: what it may read and write, and what it has to write to the
+-- motor's pin. They are written with the comparisons that the monitor makes; GuardSafe.antt says the same
+-- in plain numbers.
+from native.Bool use eqb
+from ontime.Meaning use Fun, Test
+from ontime.Symbolic use Name, Rules, Val
+from std.Bool use cond
+from std.List use [], ◌∷◌
+from std.Option use none, some
+
+-- What the watcher notes. 0: the mode (1 running, 2 tripped, 0 not started yet). 1, 2, 3: the last
+-- words read from the sensor, from its status and from the buttons. 4, 5, 6: whether the sample is new
+-- since the pin was last set, whether the status was read after that sample, and whether the buttons
+-- were read since the pin was last set.
+abbrev pub mode : Val
+mode = Val.the (Name.noted 0)
+
+-- The count is the lowest 16 bits of the sample. At zero current it is 2048, and from 1501 counts away
+-- from there on, the current is too high.
+abbrev pub count : Val
+count = Val.app Fun.zext_h (Val.the (Name.noted 1)) (Val.num 0)
+
+abbrev pub if_fine : Val
+if_fine = Val.pick Test.eq (Val.app Fun.bext (Val.the (Name.noted 3)) (Val.num 2)) (Val.num 0) mode (Val.num 1)
+
+-- The mode after the next decision.
+abbrev pub decided : Val
+decided =
+    Val.pick Test.eq (Val.app Fun.and_ (Val.the (Name.noted 2)) (Val.num 1024)) (Val.num 0)
+      (Val.pick Test.ltu count (Val.num 4096)
+        (Val.pick Test.ltu count (Val.num 2048)
+          (Val.pick Test.ltu (Val.app Fun.zext_h (Val.app Fun.sub (Val.num 2048) count) (Val.num 0)) (Val.num 1501)
+            if_fine
+            (Val.num 2))
+          (Val.pick Test.ltu (Val.app Fun.zext_h (Val.app Fun.sub count (Val.num 2048)) (Val.num 0)) (Val.num 1501)
+            if_fine
+            (Val.num 2)))
+        (Val.num 2))
+      (Val.num 2)
+
+abbrev pub pin_value : Val
+pin_value = Val.pick Test.eq decided (Val.num 1) (Val.num 8) (Val.num 0)
+
+-- 1 is no value for the pin: so all three have to be new.
+abbrev pub if_new : Val
+if_new =
+    Val.pick Test.eq (Val.the (Name.noted 5)) (Val.num 1)
+      (Val.pick Test.eq (Val.the (Name.noted 6)) (Val.num 1) pin_value (Val.num 1))
+      (Val.num 1)
+
+unfoldable pub motor_rules : Rules
+motor_rules = record {
+  reads = λ a.
+      cond (eqb a 0x400a0004)                                                       -- the sample
+        (some ((1, Val.the (Name.loaded 0)) ∷ (4, Val.num 1) ∷ (5, Val.num 0) ∷ []))
+      (cond (eqb a 0x400a0000)                                                      -- its status
+        (some ((2, Val.the (Name.loaded 0)) ∷ (5, Val.the (Name.noted 4)) ∷ []))
+      (cond (eqb a 0xd0000004)                                                      -- the buttons
+        (some ((3, Val.the (Name.loaded 0)) ∷ (6, Val.num 1) ∷ []))
+      (cond (eqb a 0x40070018) (some [])                                            -- is the line free?
+      none)));
+  writes = λ a.
+      cond (eqb a 0xd0000010)                                                       -- the motor's pin
+        (some
+          (pin_value ∷ if_new ∷ [],
+            (0, decided) ∷ (4, Val.num 0) ∷ (5, Val.num 0) ∷ (6, Val.num 0) ∷ []))
+      (cond (eqb a 0x400a0000)                     -- the sensor: goes on, and its error is cleared,
+        (some                                      -- but only if the reset button was pressed
+          (Val.num 1033
+              ∷ Val.pick Test.eq (Val.app Fun.bext (Val.the (Name.noted 3)) (Val.num 2)) (Val.num 0)
+                  (Val.num 0) (Val.num 1033)
+              ∷ [],
+            []))
+      (cond (eqb a 0x40070000) (some ([], []))                                      -- the line
+      none));
+}

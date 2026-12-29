@@ -1,0 +1,133 @@
+-- What happens in the registers and in memory while a program runs, by the meaning of its instructions.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from ontime.Instr use supported
+from ontime.Meaning use Arg, Op, Test, apply, meaning, passes
+from ontime.Rule use Done, on
+from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+
+-- The numbers in the registers, and the bytes in memory.
+pub record State : Type 0 where
+  pub reg : ℕ → ℕ
+  pub ram : ℕ → ℕ
+
+-- Register 0 is always 0.
+unfoldable pub get : State → ℕ → ℕ
+get s a = cond (eqb a 0) 0 (s.reg a)
+
+unfoldable pub arg : State → Arg → ℕ
+arg s (Arg.reg a) = get s a
+arg s (Arg.num n) = n
+
+-- The number in the `n` bytes from address `a` upwards, the lowest byte first.
+unfoldable pub bytes : (ℕ → ℕ) → ℕ → ℕ → ℕ
+bytes ram zero a = 0
+bytes ram (suc n) a = ram a % 256 + 256 * bytes ram n (suc a)
+
+-- Memory after the lowest `n` bytes of `v` went to address `a`.
+unfoldable pub stored : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+stored ram n a v b = cond (leb a b && ltb b (a + n)) (v / 256 ^ (b - a) % 256) (ram b)
+
+unfoldable pub address : State → ℕ → ℕ → ℕ
+address s base offset = (get s base + offset) % 2 ^ 32
+
+-- The registers after an instruction. `next` is the address behind it, `got` is what the bus returned.
+unfoldable pub put : State → ℕ → ℕ → ℕ → ℕ
+put s rd v a = cond (eqb rd a) v (s.reg a)
+
+unfoldable pub regs_after : Op → ℕ → State → ℕ → ℕ → ℕ
+regs_after (Op.compute rd f a b) next s got = put s rd (apply f (arg s a) (arg s b))
+regs_after (Op.load rd n as_ base offset) next s got = put s rd (apply as_ got 0)
+regs_after (Op.store n base offset from_) next s got = s.reg
+regs_after (Op.branch t if_ a b) next s got = s.reg
+regs_after (Op.jump rd) next s got = put s rd next
+regs_after (Op.jump_to rd base offset) next s got = put s rd next
+regs_after Op.unknown next s got = s.reg
+
+unfoldable pub ram_after : Op → State → ℕ → ℕ
+ram_after (Op.store n base offset from_) s = stored s.ram n (address s base offset) (get s from_)
+ram_after (Op.compute rd f a b) s = s.ram
+ram_after (Op.load rd n as_ base offset) s = s.ram
+ram_after (Op.branch t if_ a b) s = s.ram
+ram_after (Op.jump rd) s = s.ram
+ram_after (Op.jump_to rd base offset) s = s.ram
+ram_after Op.unknown s = s.ram
+
+-- The `n` bytes from address `a` upwards are in the chip's memory for data: in its first 256 kB (SRAM0 to
+-- SRAM3), or in the small bank SRAM9. The program is in other banks (SRAM8, or SRAM4 to SRAM7), so that
+-- fetching an instruction and a load or store never get in each other's way. Every other address belongs to
+-- a device.
+unfoldable pub inside : ℕ → ℕ → Bool
+inside n a =
+    leb 0x20000000 a && leb (a + n) 0x20040000 || leb 0x20081000 a && leb (a + n) 0x20082000
+
+-- Does the branch jump?
+unfoldable pub takes : Test → Bool → ℕ → ℕ → Bool
+takes t if_ a b = cond if_ (passes t a b) (not (passes t a b))
+
+-- What else is true of an instruction: what a load from memory returns (a device can return anything),
+-- whether a branch jumps, and where a jump to an address leads.
+unfoldable pub Does : Op → Done → ℕ → State → ℕ → Type 0
+Does (Op.load rd n as_ base offset) d to s got =
+    inside n (address s base offset) ≡ true → got ≡ bytes s.ram n (address s base offset)
+Does (Op.branch t if_ a b) d to s got = d.jumped ≡ takes t if_ (get s a) (get s b)
+Does (Op.jump_to rd base offset) d to s got = to ≡ address s base offset / 2 * 2
+Does (Op.compute rd f a b) d to s got = Unit
+Does (Op.store n base offset from_) d to s got = Unit
+Does (Op.jump rd) d to s got = Unit
+Does Op.unknown d to s got = Unit
+
+-- `x i` is what is in the registers and in memory before the instruction number `i`, and `got i` is what
+-- the bus returns to it if it is a load: the chip does what the instructions mean.
+pub record Computes (r : ℕ → Done) (x : ℕ → State) (got : ℕ → ℕ) (n : ℕ) : Type 0 where
+  pub regs :
+      (i : ℕ) → i < n → supported (r i).code ≡ true → (a : ℕ)
+      → (x (suc i)).reg a
+          ≡ regs_after (meaning (r i).pc (r i).code) (on (r i).pc (r i).code) (x i) (got i) a
+  pub ram :
+      (i : ℕ) → i < n → supported (r i).code ≡ true → (a : ℕ)
+      → (x (suc i)).ram a ≡ ram_after (meaning (r i).pc (r i).code) (x i) a
+  pub does :
+      (i : ℕ) → i < n → supported (r i).code ≡ true
+      → Does (meaning (r i).pc (r i).code) (r i) (r (suc i)).pc (x i) (got i)
+  -- Registers have 32 bits.
+  pub small : (i : ℕ) → i ≤ n → (a : ℕ) → (x i).reg a < 2 ^ 32
+
+-- For how long the bus keeps an instruction waiting: memory answers at once, and the device at the
+-- address `a` within `patience a` cycles more.
+unfoldable pub Waits : (ℕ → ℕ) → Op → State → ℕ → Type 0
+Waits patience (Op.load rd n as_ base offset) s waited =
+    waited ≤ cond (inside n (address s base offset)) 0 (patience (address s base offset))
+Waits patience (Op.store n base offset from_) s waited =
+    waited ≤ cond (inside n (address s base offset)) 0 (patience (address s base offset))
+Waits patience (Op.compute rd f a b) s waited = Unit
+Waits patience (Op.branch t if_ a b) s waited = Unit
+Waits patience (Op.jump rd) s waited = Unit
+Waits patience (Op.jump_to rd base offset) s waited = Unit
+Waits patience Op.unknown s waited = Unit
+
+unfoldable pub Prompt : (ℕ → ℕ) → (ℕ → Done) → (ℕ → State) → ℕ → Type 0
+Prompt patience r x n =
+    (i : ℕ) → i < n → Waits patience (meaning (r i).pc (r i).code) (x i) (r i).waited
+
+-- The instruction reads `n` bytes from address `a`,
+unfoldable pub Reads : Op → State → ℕ → ℕ → Type 0
+Reads (Op.load rd k as_ base offset) s n a = (k ≡ n) × (address s base offset ≡ a)
+Reads (Op.compute rd f u v) s n a = ⊥
+Reads (Op.store k base offset from_) s n a = ⊥
+Reads (Op.branch t if_ u v) s n a = ⊥
+Reads (Op.jump rd) s n a = ⊥
+Reads (Op.jump_to rd base offset) s n a = ⊥
+Reads Op.unknown s n a = ⊥
+
+-- or writes the lowest `n` bytes of `v` there.
+unfoldable pub Writes : Op → State → ℕ → ℕ → ℕ → Type 0
+Writes (Op.store k base offset from_) s n a v =
+    (k ≡ n) × (address s base offset ≡ a) × (get s from_ ≡ v)
+Writes (Op.compute rd f u w) s n a v = ⊥
+Writes (Op.load rd k as_ base offset) s n a v = ⊥
+Writes (Op.branch t if_ u w) s n a v = ⊥
+Writes (Op.jump rd) s n a v = ⊥
+Writes (Op.jump_to rd base offset) s n a v = ⊥
+Writes Op.unknown s n a v = ⊥
