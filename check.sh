@@ -19,7 +19,7 @@ echo "1. The timing rule, proved from the circuit"
 wait $rule; cat build/rule.txt
 [ "$(grep -c 'proved in' build/rule.txt)" = 8 ] && [ "$(grep -c 'refuted, as it must be' build/rule.txt)" = 7 ] || bad "the rule"
 
-echo; echo "2. The instructions: the description used for the circuit against the one used in Lean"
+echo; echo "2. The instructions: the description used for the circuit against the ones used in Lean and AnTT"
 cat build/table.txt; grep -q "agree on every instruction" build/table.txt || bad "the instructions"
 
 echo; echo "3. The programs on the simulated chip (the same circuit), against the rule"

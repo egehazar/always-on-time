@@ -136,7 +136,7 @@ AnTT has two checkers. Both accept all the theorems, and the second one reports 
 - The clocks, the sensor and the pins have been set up before the program starts. That isn't part of it.
 - No interrupt comes in between, and the start isn't the very first instruction after an interrupt or a sleep. No debugger is attached, and memory protection doesn't object.
 - The real chip was made from the published circuit.
-- The circuit proof (Yosys and ABC) and the proofs in Lean and AnTT are different tools. What connects them is one page of text on each side: [`formal/rule.v`](formal/rule.v), [`lean/Ontime/Rule.lean`](lean/Ontime/Rule.lean) and [`antt/src/Rule.antt`](antt/src/Rule.antt). The part of it about instructions is compared for every instruction there is, between the circuit's side and Lean's; the rest has to be read.
+- The circuit proof (Yosys and ABC) and the proofs in Lean and AnTT are different tools. What connects them is one page of text on each side: [`formal/rule.v`](formal/rule.v), [`lean/Ontime/Rule.lean`](lean/Ontime/Rule.lean) and [`antt/src/Rule.antt`](antt/src/Rule.antt). The part of it about instructions is compared between the three, for every instruction there is; the rest has to be read.
 
 ## What it can't do yet
 

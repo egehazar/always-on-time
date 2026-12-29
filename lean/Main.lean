@@ -316,7 +316,7 @@ def packed (c : Nat) : UInt64 :=
       + (alwaysJumps c).toNat * 2 ^ 21 + (mayJump c).toNat * 2 ^ 22
       + (mayJump c && backward c).toNat * 2 ^ 23
       + (if !jumpsByRegister c && (alwaysJumps c || mayJump c) then distance c else 0) * 2 ^ 24
-      + (accesses c).toNat * 2 ^ 56).toUInt64
+      + (accesses c).toNat * 2 ^ 56 + (jumpsByRegister c).toNat * 2 ^ 57 + size c * 2 ^ 58).toUInt64
   else 0
 
 /-- A fingerprint of `packed` for the instructions `4 * k + 3`, `from ≤ k < to`. -/

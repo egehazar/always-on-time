@@ -117,6 +117,14 @@ BASE = {"cond": 3, "eqb": 2, "ltb": 2, "leb": 2, "not": 1, "true": 0, "false": 0
         "bit_not": 2}
 
 
+def declarations(text):
+    parts = [[]]
+    for line in re.sub(r"--.*", "", text).split("\n"):      # each one begins at the margin
+        if line.strip() and not line[0].isspace(): parts.append([])
+        parts[-1].append(line)
+    return [whole for whole in ("\n".join(part).strip() for part in parts) if whole and not whole.startswith("from ")]
+
+
 def load(files, change=None):
     names = {
         "eqb": lambda a, b: a == b, "ltb": lambda a, b: a < b, "leb": lambda a, b: a <= b, "true": True, "false": False,
@@ -127,16 +135,8 @@ def load(files, change=None):
     for file in files:
         text = open(file, encoding="utf-8").read()
         if change: text = change(file, text)
-        text = re.sub(r"--.*", "", text)
-        parts, now = [], []
-        for line in text.split("\n"):                   # a declaration begins at the margin
-            if line.strip() and not line[0].isspace(): parts.append(now); now = []
-            now.append(line)
-        parts.append(now)
         clauses = {}
-        for part in parts:
-            whole = "\n".join(part).strip()
-            if not whole or whole.startswith("from "): continue
+        for whole in declarations(text):
             if re.match(r"(pub )?data ", whole):
                 for line in whole.split("\n")[1:]:
                     if not line.strip(): continue
