@@ -199,7 +199,7 @@ OffInTime = OffSoon (Sample r x) too_high × OffSoon (Status r x) (bit 10)</pre>
   <p class="under">All in clock cycles. 4,104 of them are 27 millionths of a second. If the time depends on the input, so does the limit:</p>
 <pre>$ sh find.sh functions/small.c 'crc16: buffer(a0, a1); a1 &lt;= 200'
 crc16          at most 9 + 78 * a1 cycles
-               100 calls on the simulated chip: the slowest took 14408 cycles
+               100 simulated calls: the slowest took 14408 cycles, 15609 were allowed
 AnTT accepts the proof: build/mine/src/Mine.antt</pre>
   <p class="under">You can <a href="https://github.com/egehazar/always-on-time">get the tool on GitHub</a>, with all 48 functions, their proofs, and everything that it takes to check them on your own computer.</p>
 </div></section>

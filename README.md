@@ -4,7 +4,7 @@ How long can this function take, at most? Give this tool a C function, and it an
 
     $ sh find.sh functions/small.c 'crc16: buffer(a0, a1); a1 <= 200'
     crc16          at most 9 + 78 * a1 cycles
-                   100 calls on the simulated chip: the slowest took 14408 cycles; the closest to its limit 14408 of 15609
+                   100 simulated calls: the slowest took 14408 cycles, 15609 were allowed
     AnTT accepts the proof: build/mine/src/Mine.antt
 
 (`a0` and `a1` are the function's arguments: where the bytes are, and how many.)
@@ -154,7 +154,7 @@ You need Docker, four processors or more, 16 GB of memory and a shell (on Window
     sh docker/setup.sh
     sh check.sh
 
-The first line gets the tools and the programs, once. Building AnTT from Anthropic's source takes most of that time, about half an hour. After that you can use `find.sh`; its first run also builds the simulated chip, which takes about four minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour on ten processors.
+The first line gets the tools and the programs, once. Building AnTT from Anthropic's source takes most of that time, about half an hour. After that you can use `find.sh`; its first run also builds the simulated chip, which takes a few minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour on ten processors.
 
 The smaller tool in Lean answers whether a program keeps a limit that you name, and shows the slowest way through if it doesn't. It only works if the time doesn't depend on numbers, as in the controller, but it also takes programs that never end:
 
