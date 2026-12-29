@@ -34,7 +34,7 @@ At the chip's usual 150 MHz, 4,104 cycles are 27 millionths of a second.
 
 The tool finds out by itself how often each loop goes round, and what is always true in it. Sixteen of the functions are whole programs from [TACLeBench](https://github.com/tacle/tacle-bench), a collection made for comparing tools like this one. Their authors wrote into the source how often each loop can go round, because many tools have to be told. This one doesn't read that, it only sees the machine code. The collection has 29 small programs; for the other 13 it answers NO ANSWER.
 
-To see that AnTT really refuses, `functions/check.sh` also gives it 31 wrong proofs: limits that are one cycle too low, and a program in which one instruction takes longer. It refuses all of them.
+To see that AnTT really refuses, [`functions/check.sh`](functions/check.sh) also gives it 31 wrong proofs: limits that are one cycle too low, and a program in which one instruction takes longer. It refuses all of them.
 
 ## Ask it about your own function
 
@@ -50,11 +50,11 @@ What is given when the function is called stands after the colon:
 | `head < 16` | the same about a variable of the program |
 | `a0 == &motor; motor[2] <= 100` | the first argument points to this variable, and the third word in it is at most 100 |
 
-If the time depends on one of these, so does the limit: `10 + 5 * length`, for example. Finished programs (`.elf`) work as well; `find.sh` says what they need.
+If the time depends on one of these, so does the limit: `10 + 5 * length`, for example. Finished programs (`.elf`) work as well; [`find.sh`](find.sh) says what they need.
 
 ## A motor controller that never stops
 
-A time limit alone doesn't say that a program does the right thing. For one whole program that is proved too. `programs/guard.c` runs forever: in each round it reads the motor's current, decides whether the power has to be cut, switches the motor's pin, and sends one byte of its status message. (The decision follows the monitor in [Embedder's Rattle demo](https://github.com/embedder-dev/rattled), rewritten in C.) [The page](https://egehazar.github.io/always-on-time/) runs its machine code, as the compiler wrote it.
+A time limit alone doesn't say that a program does the right thing. For one whole program that is proved too. [`programs/guard.c`](programs/guard.c) runs forever: in each round it reads the motor's current, decides whether the power has to be cut, switches the motor's pin, and sends one byte of its status message. (The decision follows the monitor in [Embedder's Rattle demo](https://github.com/embedder-dev/rattled), rewritten in C.) [The page](https://egehazar.github.io/always-on-time/) runs its machine code, as the compiler wrote it.
 
 Proved, from its first instruction on, whatever is in the chip's registers and memory when it starts:
 
@@ -65,7 +65,7 @@ Proved, from its first instruction on, whatever is in the chip's registers and m
 
 All of this holds for every input, for as long as the program runs. And it isn't empty talk about runs that can't happen: whatever is in the registers and in memory at the start, and whatever the sensor and the buttons answer, such a run exists and never ends. That is proved too.
 
-`antt/src/Claim.antt` says all five exactly, on one page, with no proofs in between.
+[`antt/src/Claim.antt`](antt/src/Claim.antt) says all five exactly, on one page, with no proofs in between.
 
 Most of the 439 cycles are for waiting. The current sensor has a clock of its own, slower than the processor's, so each time the program asks it, the processor has to wait for the answer. The serial port takes a few cycles too. For how long is a number that you put in, for each device:
 
@@ -75,7 +75,7 @@ Most of the 439 cycles are for waiting. The current sensor has a clock of its ow
 | up to 3 cycles, the sensor up to 26 | 239 | 141 |
 | up to 8 cycles, the sensor up to 64 | **439** | 261 |
 
-The chip's manual says that a device takes at least 3 or 4 cycles, and the sensor longer. The only upper limit it names is 65,535 cycles, when the chip gives up. How the chip gets from one clock to the other isn't published either. But its processor's designer has published such a crossing, and at these speeds that one takes 20 to 23 cycles (`check/crossing/`). So the second row is about what I expect from the real chip, and the third, which all the proofs use, leaves twice as much. Only a board can tell.
+The chip's manual says that a device takes at least 3 or 4 cycles, and the sensor longer. The only upper limit it names is 65,535 cycles, when the chip gives up. How the chip gets from one clock to the other isn't published either. But its processor's designer has published such a crossing, and at these speeds that one takes 20 to 23 cycles ([`check/crossing/`](check/crossing)). So the second row is about what I expect from the real chip, and the third, which all the proofs use, leaves twice as much. Only a board can tell.
 
 ### Small mistakes that get caught
 
@@ -91,7 +91,7 @@ Five versions of the controller, each with one instruction changed (for `order`,
 
 ## A change that tests don't catch
 
-`programs/monitor.c` calls only the deciding step, 20,000 times with random input. Say it may take at most 80 clock cycles.
+[`programs/monitor.c`](programs/monitor.c) calls only the deciding step, 20,000 times with random input. Say it may take at most 80 clock cycles.
 
 | program | slowest call seen | answer |
 |---|---|---|
@@ -104,9 +104,9 @@ Built for small size instead of speed, the limits are 75 (74 seen) and 102 (98 s
 
 ## Why believe it
 
-1. **How long does each instruction take?** The designer of this processor has published its circuit ([Hazard3](https://github.com/Wren6991/Hazard3)), and the chip's manual names the exact version and settings. `formal/` proves from that circuit, for every program and for all time, how many cycles can pass between one instruction and the next. It also proves that the processor carries out what is in memory, in the order that the program says.
-2. **How long does a program take?** `find/` looks for what is always true at the head of each loop, how many rounds are left there, and how many cycles. It writes that into a file for AnTT, with a short proof for each statement about numbers. AnTT then goes along every way through the program's bytes once more, by definitions of its own, and accepts only if everything fits. That these definitions are right about every possible run of the chip is proved in `antt/`.
-3. **What does each instruction compute?** That is taken from the RISC-V manual (`antt/src/Meaning.antt`), and compared with the simulated circuit: `check/meaning/` runs those very definitions next to it and demands the same addresses, the same numbers and the same jumps, in almost 3 million instructions. The comparison itself is tested too, with 1,153 slightly wrong versions of the definitions: it notices 1,076, and the other 77 turn out to say the same of every instruction.
+1. **How long does each instruction take?** The designer of this processor has published its circuit ([Hazard3](https://github.com/Wren6991/Hazard3)), and the chip's manual names the exact version and settings. [`formal/`](formal) proves from that circuit, for every program and for all time, how many cycles can pass between one instruction and the next. It also proves that the processor carries out what is in memory, in the order that the program says.
+2. **How long does a program take?** [`find/`](find) looks for what is always true at the head of each loop, how many rounds are left there, and how many cycles. It writes that into a file for AnTT, with a short proof for each statement about numbers. AnTT then goes along every way through the program's bytes once more, by definitions of its own, and accepts only if everything fits. That these definitions are right about every possible run of the chip is proved in [`antt/`](antt).
+3. **What does each instruction compute?** That is taken from the RISC-V manual ([`antt/src/Meaning.antt`](antt/src/Meaning.antt)), and compared with the simulated circuit: [`check/meaning/`](check/meaning) runs those very definitions next to it and demands the same addresses, the same numbers and the same jumps, in almost 3 million instructions. The comparison itself is tested too, with 1,153 slightly wrong versions of the definitions: it notices 1,076, and the other 77 turn out to say the same of every instruction.
 4. **Does the controller do the right thing?** The same way through all its paths, now with rules for what it may read and write, and when. Six short statements about numbers are left over, each with a proof.
 
 The rule from step 1: from a jump on, every instruction finishes at most this many cycles after the one before it.
@@ -124,7 +124,7 @@ On 13 million instructions run on the simulated circuit, the rule was never too 
 
 The manual's own table gives one cycle less for a division than the published circuit takes. Only a real board can say which is right.
 
-AnTT has two checkers. Both accept all the theorems, and the second one reports that they rest on no axioms. The controller's time limit and those of the monitor are proved in Lean as well (`lean/`). Besides the five changed controllers and the 31 wrong limits, six theorems that claim a little too much, or rest on wrong numbers, are refused.
+AnTT has two checkers. Both accept all the theorems, and the second one reports that they rest on no axioms. The controller's time limit and those of the monitor are proved in Lean as well ([`lean/`](lean)). Besides the five changed controllers and the 31 wrong limits, six theorems that claim a little too much, or rest on wrong numbers, are refused.
 
 ## What it takes for granted
 
@@ -136,7 +136,7 @@ AnTT has two checkers. Both accept all the theorems, and the second one reports 
 - The clocks, the sensor and the pins have been set up before the program starts. That isn't part of it.
 - No interrupt comes in between, and the start isn't the very first instruction after an interrupt or a sleep. No debugger is attached, and memory protection doesn't object.
 - The real chip was made from the published circuit.
-- The circuit proof (Yosys and ABC) and the proofs in Lean and AnTT are different tools. What connects them is one page of text on each side: `formal/rule.v`, `lean/Ontime/Rule.lean` and `antt/src/Rule.antt`. The part of it about instructions is compared for every instruction there is, between the circuit's side and Lean's; the rest has to be read.
+- The circuit proof (Yosys and ABC) and the proofs in Lean and AnTT are different tools. What connects them is one page of text on each side: [`formal/rule.v`](formal/rule.v), [`lean/Ontime/Rule.lean`](lean/Ontime/Rule.lean) and [`antt/src/Rule.antt`](antt/src/Rule.antt). The part of it about instructions is compared for every instruction there is, between the circuit's side and Lean's; the rest has to be read.
 
 ## What it can't do yet
 
@@ -154,7 +154,7 @@ You need Docker, four processors or more, 16 GB of memory and a shell (on Window
     sh docker/setup.sh
     sh check.sh
 
-The first line gets the tools and the programs, once. Building AnTT from Anthropic's source takes most of that time, about half an hour. After that you can use `find.sh`; its first run also builds the simulated chip, which takes a few minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour on ten processors.
+The first line gets the tools and the programs, once. Building AnTT from Anthropic's source takes most of that time, about half an hour. After that you can use [`find.sh`](find.sh); its first run also builds the simulated chip, which takes a few minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour on ten processors.
 
 The smaller tool in Lean answers whether a program keeps a limit that you name, and shows the slowest way through if it doesn't. It only works if the time doesn't depend on numbers, as in the controller, but it also takes programs that never end:
 
@@ -165,16 +165,16 @@ The first line asks about one call: the file, where it sits in memory, where to 
 
 | folder | what is in it |
 |---|---|
-| `find/` | the tool that finds the limits and writes the proofs |
-| `functions/` | the 48 functions, the proofs of their limits, and the table |
-| `antt/` | the definitions, the proof that they are right, and the theorems about the controller; begin with `src/Claim.antt`, and with `ReturnsInTime` in `src/Function.antt` |
-| `chip/` | the processor's circuit, unchanged, and the RP2350's settings |
-| `formal/` | the timing rule and its proof; `rule.v` explains both |
-| `lean/` | the rule as Lean sees it, the smaller tool, and its proof |
-| `programs/`, `sim/` | the controller, the monitor, and the simulated chip |
-| `page/` | the controller in the browser, with random tries and the five mistakes |
-| `check/` | comparisons between the parts, and the wrong versions that must be refused |
-| `docker/` | the tools, and how they are built |
+| [`find/`](find) | the tool that finds the limits and writes the proofs |
+| [`functions/`](functions) | the 48 functions, the proofs of their limits, and the table |
+| [`antt/`](antt) | the definitions, the proof that they are right, and the theorems about the controller; begin with [`src/Claim.antt`](antt/src/Claim.antt), and with `ReturnsInTime` in [`src/Function.antt`](antt/src/Function.antt) |
+| [`chip/`](chip) | the processor's circuit, unchanged, and the RP2350's settings |
+| [`formal/`](formal) | the timing rule and its proof; [`rule.v`](formal/rule.v) explains both |
+| [`lean/`](lean) | the rule as Lean sees it, the smaller tool, and its proof |
+| [`programs/`](programs), [`sim/`](sim) | the controller, the monitor, and the simulated chip |
+| [`page/`](page) | the controller in the browser, with random tries and the five mistakes |
+| [`check/`](check) | comparisons between the parts, and the wrong versions that must be refused |
+| [`docker/`](docker) | the tools, and how they are built |
 
 ## What others have done
 
@@ -196,4 +196,4 @@ What I haven't found is a time limit for a program where the cycle counts themse
 
 [Ege Hazar](https://www.egehazar.com), with AI agents (Claude) doing most of the hands-on work. That's one more reason for the proofs: you don't have to take anybody's word for it. If there is a function that it should be able to answer for, or something here that looks wrong, please open an issue.
 
-Everything here is under the Apache License 2.0, except what comes from others; `NOTICE` and `functions/LICENSES.md` say what that is.
+Everything here is under the Apache License 2.0, except what comes from others; [`NOTICE`](NOTICE) and [`functions/LICENSES.md`](functions/LICENSES.md) say what that is.

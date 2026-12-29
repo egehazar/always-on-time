@@ -1,3 +1,7 @@
 * text=auto eol=lf
 # as their author published them
 check/crossing/hazard3_*.v -text
+# not ours, and written by the tool: GitHub leaves both out of its statistics
+chip/hdl/** linguist-vendored
+check/crossing/hazard3_*.v linguist-vendored
+functions/src/** linguist-generated
