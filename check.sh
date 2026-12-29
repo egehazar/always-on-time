@@ -61,4 +61,8 @@ echo; echo "8. The page: it runs the same machine code, and does what the simula
 CPUS=1 sh run.sh sh -c 'python3 -I /p/page/program.py guard-O2.bin wrong page.js > /dev/null && cmp page.js /p/page/program.js' && echo "its program is the one that was proved, and the five with a mistake" || bad "the page's program"
 if command -v node > /dev/null; then node page/compare.mjs build/random/guard.bus build/random/guard.trace || bad "the page"; else echo "not compared: that needs node"; fi
 
+echo; echo "9. The tool as a visitor uses it: the first example in README.md"
+sh find.sh functions/small.c 'crc16: buffer(a0, a1); a1 <= 200' > build/visitor.txt 2>&1; cat build/visitor.txt
+sed -n '/^    \$ sh find.sh /,/^    AnTT accepts/p' README.md | sed '1d; s/^    //' | cmp - build/visitor.txt || bad "the first example"
+
 echo; date +%T; [ $wrong = 0 ] && echo "All of it holds." || { echo "NOT all of it holds."; exit 1; }

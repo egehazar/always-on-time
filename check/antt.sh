@@ -25,7 +25,7 @@ for t in total reads slower pin; do ( if DIR="build/wrong/$t" CACHE="wrong/cache
 [ "$(grep -c 'refused, as it must be' build/wrong.txt)" = 4 ] || r=1
 # The controller with one small mistake, in five versions: still on time, but not what the rules demand.
 # And two claims that are a little too bold: that it trips one count earlier, and is off one cycle earlier.
-for t in late deaf button order forgets counts cycles; do cp -r antt build/wrong/$t; done
+for t in late deaf button order forgets counts cycles; do cp -r antt build/wrong/$t; chmod -R a+rwX build/wrong/$t; done     # a container writes there
 CPUS=1 sh run.sh python3 -I /p/check/spoil.py guard-O2.bin wrong || r=1
 sh lean.sh sh -c 'for t in late deaf button order forgets; do .lake/build/bin/ontime react /b/wrong/$t.bin 0x20080000 0x20080000 439 0x400a0004 0xd0000010 Guard /b/wrong/$t/src/Guard.antt devices 8 0x400a0000 64 > /dev/null; done'
 sed 's/ 547 || / 548 || /' antt/src/Claim.antt > build/wrong/counts/src/Claim.antt; sed 's/t + 439/t + 438/' antt/src/Claim.antt > build/wrong/cycles/src/Claim.antt

@@ -17,8 +17,8 @@
 [ $# -ge 2 ] || { sed -n '2,/^\[/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd); D=$HERE/build/mine; umask 0; mkdir -p "$D/src"; rm -f "$D"/mine.* "$D"/src/*
 case $1 in
-	*.c) cp "$1" "$D/mine.c" && sh "$HERE/run.sh" sh /p/functions/build.sh /b/mine/mine.c /b/mine/mine.elf || exit 1 ;;
-	*) cp "$1" "$D/mine.elf" || exit 1 ;;
+	*.c) cat "$1" > "$D/mine.c" && sh "$HERE/run.sh" sh /p/functions/build.sh /b/mine/mine.c /b/mine/mine.elf || exit 1 ;;
+	*) cat "$1" > "$D/mine.elf" || exit 1 ;;
 esac
 shift; cd "$HERE"
 if [ "${CALLS:-100}" != 0 ] && [ ! -f build/chip ]; then echo "Only this once, the simulated chip is built first."
