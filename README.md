@@ -154,7 +154,9 @@ You need Docker, four processors or more, 16 GB of memory and a shell (on Window
     sh docker/setup.sh
     sh check.sh
 
-The first line gets the tools and the programs, once. Building AnTT from Anthropic's source takes most of that time, about half an hour. After that you can use [`find.sh`](find.sh); its first run also builds the simulated chip, which takes a few minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour on ten processors.
+The first line gets the tools and the programs, once, and builds AnTT from Anthropic's source: about ten minutes on GitHub's computers, half an hour on my PC. After that you can use [`find.sh`](find.sh); its first run also builds the simulated chip, which takes a few minutes. The second line does everything once, from the published circuit to the finished theorems, in about a quarter of an hour.
+
+GitHub does [both of them](https://github.com/egehazar/always-on-time/actions/workflows/check.yml) after every change to the code. All 48 limits and their proofs have to come out exactly as they are here.
 
 The smaller tool in Lean answers whether a program keeps a limit that you name, and shows the slowest way through if it doesn't. It only works if the time doesn't depend on numbers, as in the controller, but it also takes programs that never end:
 
@@ -186,6 +188,8 @@ The first line asks about one call: the file, where it sits in memory, where to 
 - [MINOTAuR](https://drops.dagstuhl.de/storage/01oasics/oasics-vol114-wcet2023/OASIcs.WCET.2023.2/OASIcs.WCET.2023.2.pdf) is a RISC-V core made to be predictable. Its authors call the handwritten timing model "the weak point of the chain" and test it against simulations, which "does not guarantee correctness".
 - [MIT and others](https://doi.org/10.1145/3779031.3779088) prove limits for whole interactive RISC-V programs, counted in instructions and not in cycles.
 - [LeaVe](https://arxiv.org/abs/2305.06979) proves from the circuits of open RISC-V cores that their timing doesn't leak secrets. That's a different question (not how long, but whether it depends on a secret), answered from the same kind of evidence.
+- [Leo Strijbos](https://github.com/Leo-Strijbos/hazard3-formal) has proved that this same processor computes what the official RISC-V specification says, in other settings than the RP2350's and after five one-line corrections. How long that takes isn't part of it.
+- [Constant time for compiled Rattle](https://github.com/jlov7/rattle-constant-time) proves in AnTT that eighteen cryptographic functions on Intel and AMD processors take the same steps, whatever the secret is. As it says itself, that isn't about time.
 - [Proof chip](https://github.com/Vivek0712/proof-chip) joins Rattle and a circuit as well: programs from a small compiler written in Rattle, on a RISC-V processor of its own, on a real board. It proves what they compute, and says nothing about how long they take.
 
 What I haven't found is a time limit for a program where the cycle counts themselves are proved from the circuit of a chip that you can buy. That doesn't mean there is none.
